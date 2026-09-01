@@ -1,0 +1,125 @@
+/* ============================================================
+   智慧旅游推荐系统 · 全局设计体系
+   风格：旅游企业级 / 毛玻璃质感（Glassmorphism）
+   主色：深海蓝 → 湖青 渐变；点缀：珊瑚橙
+   ============================================================ */
+:root {
+  --brand-1: #1c3faa;
+  --brand-2: #2f6fe4;
+  --brand-3: #00b2a9;
+  --accent: #ff7d5a;
+  --text-main: #2c3a52;
+  --text-sub: #6b7a99;
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-shadow: 0 8px 32px rgba(31, 64, 161, 0.10);
+  --radius-lg: 16px;
+  --radius-md: 12px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  color: var(--text-main);
+  background-color: #eef3fb;
+  background-image:
+    radial-gradient(900px 480px at 85% -80px, rgba(0, 178, 169, 0.16), transparent 60%),
+    radial-gradient(1100px 560px at -120px 30%, rgba(47, 111, 228, 0.14), transparent 60%),
+    radial-gradient(800px 500px at 55% 115%, rgba(255, 125, 90, 0.10), transparent 60%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* ---------------- 毛玻璃卡片体系 ---------------- */
+.el-card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: var(--glass-shadow);
+  transition: transform 0.28s ease, box-shadow 0.28s ease;
+}
+
+.el-card.is-always-shadow:hover,
+.el-card.is-hover-shadow:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 16px 40px rgba(31, 64, 161, 0.16);
+}
+
+/* 页面容器 */
+.page-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px 16px 32px;
+}
+
+.card-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 16px;
+  color: var(--text-main);
+}
+
+/* 通用价格/评分强调色 */
+.price {
+  color: #f56c6c;
+  font-weight: 700;
+}
+.price.free {
+  color: #34b98a;
+}
+.rating {
+  color: #f0a020;
+}
+
+/* ---------------- Element Plus 全局微调 ---------------- */
+.el-button {
+  border-radius: 10px;
+}
+.el-button--primary {
+  background: linear-gradient(120deg, var(--brand-2), var(--brand-3));
+  border: none;
+}
+.el-button--primary:hover {
+  opacity: 0.88;
+}
+.el-dialog {
+  border-radius: var(--radius-lg);
+}
+.el-tabs__item {
+  font-size: 15px;
+}
+.el-pagination.is-background .el-pager li {
+  border-radius: 8px;
+}
+
+/* 毛玻璃筛选/工具栏面板（列表页用） */
+.glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--glass-shadow);
+}
+
+/* 列表卡片通用 hover 图效 */
+.spot-card .img,
+.hotel-card .img,
+.hotel-img {
+  transition: transform 0.35s ease;
+}
+.spot-card:hover .img,
+.hotel-card:hover .hotel-img {
+  transform: scale(1.06);
+}

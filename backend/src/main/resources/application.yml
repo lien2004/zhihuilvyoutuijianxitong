@@ -1,0 +1,57 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: travel-server
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    # TODO: 改成你本机 MySQL 的用户名/密码，并先执行 sql/travel_agent_db.sql 初始化数据库
+    url: jdbc:mysql://localhost:3306/travel_agent_db?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: "123456"
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+    # 为 null 的字段不返回，简化前端处理
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 20MB
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    # 开发期打印 SQL，上线前可关闭
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+# 项目自定义配置
+travel:
+  jwt:
+    # HS256 密钥（长度必须 >= 32 字符），正式部署请更换
+    secret: TravelAgentJwtSecret-2026-zhihui-lvyou-system-0123456789
+    # token 有效期（小时）
+    expire-hours: 72
+  upload:
+    # 头像/图片上传目录（开发环境相对路径）
+    dir: ./uploads
+  # 高德开放平台 Web 服务 API Key（天气/逆地理编码/IP定位），可到 lbs.amap.com 申请
+  amap:
+    key: 731171caa2288571dd630167845faef1
+  # Agent / 大语言模型配置（API Key 方式接入 OpenAI 兼容网关；数据库 system_config 表有同名说明配置）
+  agent:
+    provider: openai-compatible          # openai-compatible / ollama（本地部署零费用方案）
+    api-url: https://tokendance.space/gateway/v1
+    api-key: sk-59259ae76f81c1c21b3cc06ebc037082f2c93e9427164ebc
+    model: qwen3.8-flash                       # 网关可用模型：glm-4.7 / glm-5 / qwen3-max / deepseek-v3.2 等
+    temperature: 0.7
+    max-tokens: 2048
+
+logging:
+  level:
+    com.travel: debug
