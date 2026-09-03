@@ -2,7 +2,7 @@
   <div class="auth-page">
     <el-card class="auth-card" shadow="always">
       <h2 class="auth-title">注册账号</h2>
-      <p class="auth-sub">加入智游天下，开启个性化旅行</p>
+      <p class="auth-sub">加入智慧游，开启个性化旅行</p>
 
       <el-form ref="formRef" :model="form" :rules="rules" label-width="0" size="large">
         <el-form-item prop="username">

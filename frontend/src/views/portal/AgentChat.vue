@@ -29,10 +29,9 @@
           <template #header>
             <div class="chat-header">
               <div>
-                <h3 class="card-title" style="margin-bottom: 4px">🧭 智游 AI 助手</h3>
+                <h3 class="card-title" style="margin-bottom: 4px">🧭 TravelGenius · 智慧游 AI 推荐助手</h3>
                 <span class="chat-sub">
-                  模式：{{ status.llmAvailable ? `大语言模型（${modeLabel}）` : '离线规则模式' }}
-                  · 可查景点/酒店、规划行程并保存
+                  双引擎：🅿️ 平台真实数据（景点/路线/酒店/美食/攻略/资讯）+ 🤖 AI 专业规划补全 · 逐条解释理由
                 </span>
               </div>
             </div>
@@ -42,7 +41,9 @@
             <div v-for="(msg, i) in messages" :key="i"
                  class="chat-msg" :class="msg.role === 'user' ? 'from-user' : 'from-bot'">
               <div class="bubble">
-                <div class="bubble-text">{{ msg.content }}</div>
+                <!-- 用户消息纯文本；助手消息走 Markdown + 平台卡片渲染 -->
+                <div v-if="msg.role === 'user'" class="bubble-text">{{ msg.content }}</div>
+                <AgentMarkdown v-else :content="msg.content" />
                 <div v-if="msg.toolsUsed && msg.toolsUsed.length" class="tool-tags">
                   <el-tag v-for="t in msg.toolsUsed" :key="t" size="small" type="warning" effect="plain">
                     🔧 {{ toolName[t] || t }}
@@ -52,7 +53,7 @@
             </div>
             <div v-if="loading" class="chat-msg from-bot">
               <div class="bubble typing">
-                正在思考并调用平台数据，大模型回答约需 1-2 分钟，请稍候<span class="dots"></span>
+                智慧游ai旅游助手正在思考请稍等：<span class="dots"></span>
               </div>
             </div>
           </div>
@@ -64,7 +65,7 @@
           </div>
 
           <div class="chat-input">
-            <el-input v-model="input" placeholder="例如：帮我规划一份2天的成都行程，我喜欢熊猫和美食"
+            <el-input v-model="input" placeholder="例如：帮我规划一份2天的成都行程，我喜欢熊猫和美食，预算2000"
                       :disabled="loading" @keyup.enter="send" clearable />
             <el-button type="primary" :loading="loading" @click="send">发送</el-button>
           </div>
@@ -75,24 +76,29 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { agentChat, agentMessages, agentSessions, agentStatus, deleteSession } from '@/api/agent'
+import { agentChatStream, agentMessages, agentSessions, agentStatus, deleteSession } from '@/api/agent'
+import AgentMarkdown from '@/components/AgentMarkdown.vue'
 
 const toolName = {
   search_attractions: '景点检索',
   search_hotels: '酒店检索',
+  search_routes: '路线检索',
+  search_restaurants: '美食检索',
+  get_travel_guides: '攻略检索',
+  get_travel_news: '资讯检索',
   create_itinerary: '行程规划',
 }
 
-const quickAsks = ['推荐几个北京的景点', '帮我找一家三亚的酒店', '规划一份2天的成都行程，我喜欢熊猫']
+const quickAsks = ['推荐几个北京的景点', '帮我规划一份2天的成都行程，我喜欢熊猫和美食', '成都有什么好吃的？', '北京有哪些酒店推荐？']
 
 const sessions = ref([])
 const sessionsLoading = ref(false)
 const currentSessionId = ref(null)
 const messages = ref([{
   role: 'assistant',
-  content: '您好，我是智游 AI 助手 🧭\n我可以查询平台真实的景点/酒店数据，还能为您定制多日行程并保存到【旅游路线】。\n试试下面的快捷提问，或直接输入您的问题～',
+  content: '👋 您好！我是智慧游平台智能推荐助手 **TravelGenius**。\n\n我采用"**平台数据 + AI专业规划**"双引擎：平台收录的景点、路线、酒店、美食、攻略、资讯，我会优先调用真实数据推荐；平台未覆盖的由 AI 专业补全并标注来源（🅿️平台 / 🤖AI）。\n\n请告诉我：\n1. 🗺️ 想去哪里？\n2. 📅 几天？什么时间？\n3. 👥 和谁一起？\n4. 💰 大致预算？\n5. ❤️ 特别想体验什么？\n\n也可以直接说需求，我会逐步引导补充 😊',
 }])
 const input = ref('')
 const loading = ref(false)
@@ -130,7 +136,7 @@ const openSession = async (s) => {
 const newChat = () => {
   if (loading.value) return
   currentSessionId.value = null
-  messages.value = [{ role: 'assistant', content: '新对话开始啦，请问有什么可以帮您？' }]
+  messages.value = [{ role: 'assistant', content: '新对话开始啦！告诉我您的旅行想法（目的地/天数/预算/偏好），我来为您定制六方面完整方案 😊' }]
 }
 
 const removeSession = (s) => {
@@ -148,14 +154,18 @@ const doSend = async (text) => {
   messages.value.push({ role: 'user', content: text })
   input.value = ''
   loading.value = true
+  // 占位的助手消息：随增量不断追加，形成打字机效果
+  const botMsg = reactive({ role: 'assistant', content: '', toolsUsed: null })
+  messages.value.push(botMsg)
   scrollBottom()
   try {
-    const res = await agentChat({ sessionId: currentSessionId.value, message: text })
-    currentSessionId.value = res.data.sessionId
-    messages.value.push({ role: 'assistant', content: res.data.reply, toolsUsed: res.data.toolsUsed })
+    const result = await agentChatStream({ sessionId: currentSessionId.value, message: text },
+      (piece) => { botMsg.content += piece; scrollBottom() })
+    currentSessionId.value = result.sessionId
+    botMsg.toolsUsed = result.toolsUsed
     loadSessions()
   } catch {
-    messages.value.push({ role: 'assistant', content: '抱歉，我这边出了点问题，请稍后再试。' })
+    if (!botMsg.content) botMsg.content = '抱歉，我这边出了点问题，请稍后再试。'
   } finally {
     loading.value = false
     scrollBottom()
@@ -257,7 +267,7 @@ onMounted(async () => {
   justify-content: flex-end;
 }
 .bubble {
-  max-width: 78%;
+  max-width: 88%;
   padding: 10px 14px;
   border-radius: 10px;
   line-height: 1.7;

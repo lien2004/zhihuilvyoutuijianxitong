@@ -4,7 +4,7 @@
       <div class="header-inner">
         <div class="logo" @click="$router.push('/')">
           <el-icon :size="26" color="#409eff"><Guide /></el-icon>
-          <span class="logo-text">智游天下</span>
+          <span class="logo-text">智慧游</span>
         </div>
 
         <el-menu mode="horizontal" :default-active="activeMenu" router class="nav-menu" :ellipsis="false">
@@ -55,7 +55,7 @@
     </el-main>
 
     <el-footer class="portal-footer">
-      智慧旅游推荐系统 · 基于 Spring Boot + Vue3 + AI Agent 的毕业设计项目
+      智慧旅游推荐系统
     </el-footer>
   </el-container>
 </template>

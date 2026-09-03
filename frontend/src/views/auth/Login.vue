@@ -1,7 +1,7 @@
 <template>
   <div class="auth-page">
     <el-card class="auth-card" shadow="always">
-      <h2 class="auth-title">智游天下</h2>
+      <h2 class="auth-title">智慧游</h2>
       <p class="auth-sub">智慧旅游推荐系统</p>
 
       <el-tabs v-model="activeTab">

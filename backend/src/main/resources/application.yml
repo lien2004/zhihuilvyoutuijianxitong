@@ -19,6 +19,42 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 20MB
+  # ==================== AI 模块：PostgreSQL 专用库 ====================
+  # AI 对话记忆/会话/审计与业务 MySQL 隔离，建库脚本见 sql/travel_agent_pg.sql
+  datasource-ai:
+    jdbc-url: jdbc:postgresql://localhost:5432/travel_agent
+    username: postgres
+    password: "123456"
+    maximum-pool-size: 5
+  # ==================== Redis（对话记忆热缓存） ====================
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      timeout: 3s
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 4
+  # ==================== Spring AI ====================
+  ai:
+    model:
+      chat: openai
+    openai:
+      base-url: https://tokendance.space/gateway
+      api-key: sk-59259ae76f81c1c21b3cc06ebc037082f2c93e9427164ebc
+      timeout: 180s
+      chat:
+        options:
+          model: qwen3.8-flash
+          temperature: 0.7
+          max-tokens: 2048
+    # 记忆表 DDL 由 sql/travel_agent_pg.sql 管理，且其自动装配固定读主数据源，这里手动建 Bean（见 AiAgentConfig）
+    chat:
+      memory:
+        repository:
+          jdbc:
+            initialize-schema: never
 
 mybatis-plus:
   configuration:
@@ -43,14 +79,13 @@ travel:
   # 高德开放平台 Web 服务 API Key（天气/逆地理编码/IP定位），可到 lbs.amap.com 申请
   amap:
     key: 731171caa2288571dd630167845faef1
-  # Agent / 大语言模型配置（API Key 方式接入 OpenAI 兼容网关；数据库 system_config 表有同名说明配置）
-  agent:
-    provider: openai-compatible          # openai-compatible / ollama（本地部署零费用方案）
-    api-url: https://tokendance.space/gateway/v1
-    api-key: sk-59259ae76f81c1c21b3cc06ebc037082f2c93e9427164ebc
-    model: qwen3.8-flash                       # 网关可用模型：glm-4.7 / glm-5 / qwen3-max / deepseek-v3.2 等
-    temperature: 0.7
-    max-tokens: 2048
+  # ==================== AI 智能体自定义配置 ====================
+  ai:
+    # 对话记忆滑窗大小（条）与 Redis 缓存 TTL（天）
+    memory:
+      window-size: 20
+      redis-ttl-days: 7
+    redis-key-prefix: "travel:ai:memory:"
 
 logging:
   level:

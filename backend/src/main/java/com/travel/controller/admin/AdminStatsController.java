@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.travel.common.Result;
 import com.travel.entity.*;
 import com.travel.service.*;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,7 +22,6 @@ import java.util.stream.Collectors;
  */
 @RestController
 @RequestMapping("/api/admin/stats")
-@RequiredArgsConstructor
 public class AdminStatsController {
 
     private final UserService userService;
@@ -33,7 +32,29 @@ public class AdminStatsController {
     private final HotelBookingService bookingService;
     private final UserBehaviorService behaviorService;
     private final RecommendationService recommendationService;
-    private final AgentTaskService agentTaskService;
+    /** AI 任务审计已迁移至 PostgreSQL travel_agent 库（bean 名 aiJdbcClient，避免与主库自动装配混淆） */
+    private final org.springframework.jdbc.core.simple.JdbcClient aiJdbcClient;
+
+    public AdminStatsController(UserService userService,
+                                AttractionService attractionService,
+                                DestinationService destinationService,
+                                CategoryService categoryService,
+                                OrderService orderService,
+                                HotelBookingService bookingService,
+                                UserBehaviorService behaviorService,
+                                RecommendationService recommendationService,
+                                @Qualifier("aiJdbcClient")
+                                org.springframework.jdbc.core.simple.JdbcClient aiJdbcClient) {
+        this.userService = userService;
+        this.attractionService = attractionService;
+        this.destinationService = destinationService;
+        this.categoryService = categoryService;
+        this.orderService = orderService;
+        this.bookingService = bookingService;
+        this.behaviorService = behaviorService;
+        this.recommendationService = recommendationService;
+        this.aiJdbcClient = aiJdbcClient;
+    }
 
     @GetMapping("/dashboard")
     public Result<Map<String, Object>> dashboard() {
@@ -51,7 +72,7 @@ public class AdminStatsController {
         summary.put("orderCount", orders.size());
         summary.put("revenue", revenue);
         summary.put("bookingCount", bookingService.count());
-        summary.put("agentTaskCount", agentTaskService.count());
+        summary.put("agentTaskCount", pgAgentTaskCount());
         data.put("summary", summary);
 
         // ==================== 热门景点 TOP8 ====================
@@ -125,19 +146,25 @@ public class AdminStatsController {
         long recTotal = recommendationService.count();
         long recClicked = recommendationService.count(new LambdaQueryWrapper<Recommendation>()
                 .eq(Recommendation::getIsClicked, 1));
-        List<AgentTask> tasks = agentTaskService.list();
-        double avgDuration = tasks.stream()
-                .filter(t -> t.getDuration() != null)
-                .mapToLong(t -> t.getDuration().longValue())
-                .average().orElse(0);
+        // Agent 统计来自 PostgreSQL travel_agent.agent_task
+        long agentTasks = pgAgentTaskCount();
+        Double avgMs = aiJdbcClient.sql(
+                        "SELECT AVG(duration) FROM agent_task WHERE duration IS NOT NULL")
+                .query(Double.class).optional().orElse(0.0);
         data.put("recommendEffect", Map.of(
                 "total", recTotal,
                 "clicked", recClicked,
                 "clickRate", recTotal == 0 ? 0 : Math.round(recClicked * 1000.0 / recTotal) / 10.0,
-                "agentTasks", tasks.size(),
-                "agentAvgDuration", Math.round(avgDuration * 10) / 10.0));
+                "agentTasks", agentTasks,
+                "agentAvgDuration", Math.round((avgMs == null ? 0 : avgMs) * 10) / 10.0));
 
         return Result.ok(data);
+    }
+
+    /** PG agent_task 总数（AI 审计已迁 PG） */
+    private long pgAgentTaskCount() {
+        return aiJdbcClient.sql("SELECT COUNT(*) FROM agent_task")
+                .query(Long.class).single();
     }
 
     private String destName(Integer id) {

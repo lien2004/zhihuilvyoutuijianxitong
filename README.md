@@ -1,22 +1,25 @@
 # 智慧旅游推荐系统（毕业设计）
 
 基于 **Spring Boot 3 + Vue 3** 前后端分离架构，融合大语言模型 Agent 的智慧旅游推荐系统。
-核心思路：**管理系统（完整业务）+ 技术亮点（AI Agent 轻量化接入）+ 真实场景（种子数据）**。
+核心思路：**管理系统（完整业务）+ 技术亮点（AI Agent 基于 Spring AI 框架）+ 真实场景（种子数据）**。
 
 ## 一、技术栈
 
 | 层次 | 技术 | 说明 |
 |---|---|---|
-| 后端框架 | Spring Boot 3.5.16 | 最新稳定 3.x 系列，需 JDK 17 |
-| ORM | MyBatis-Plus 3.5.7 | 内置 CRUD / 分页插件 |
-| 数据库 | MySQL 8.0 | 库名 `travel_agent_db` |
+| 后端框架 | Spring Boot 3.5.16 | 最新稳定 3.x 系列，JDK 17+（本机 JDK 21） |
+| ORM | MyBatis-Plus 3.5.7 | 内置 CRUD / 分页插件，MySQL 业务库 |
+| 业务数据库 | MySQL 8.0 | 库名 `travel_agent_db` |
+| **AI 框架** | **Spring AI 1.1.8** | ChatClient + ChatMemory + @Tool 原生函数调用（1.1.x 适配 Boot 3.5；2.x 需 Boot 4） |
+| **AI 数据库** | **PostgreSQL 17** | 独立库 `travel_agent`：对话记忆/会话/任务审计（`sql/travel_agent_pg.sql`） |
+| **缓存** | **Redis（Docker）** | 对话记忆热缓存（两级仓库：Redis 读穿透 + PG 持久化，TTL 7 天） |
 | 认证 | JWT (jjwt 0.12.7) + 拦截器 | 无状态登录，区分 user / admin 角色 |
 | 工具库 | Hutool 5.8.47 | BCrypt 密码加密、JSON 等 |
 | 前端框架 | Vue 3.5 + Vite 5 | 组合式 API（`<script setup>`） |
 | UI 组件 | Element Plus 2.9 | 全量引入 + 中文语言包 |
 | 状态/路由 | Pinia / Vue Router 4 | token 持久化 + 路由守卫 |
 | 可视化 | ECharts 5 | 后台数据看板（柱状/饼图/雷达/趋势折线） |
-| AI 模块 | Ollama + qwen2.5:7b（可选） | 本地部署大模型，零费用；未部署时自动降级为规则模式 |
+| AI 模块 | GLM-4.7（OpenAI 兼容网关） | `spring.ai.openai.*` 配置；LLM 不可用时自动降级为规则模式 |
 
 ## 二、目录结构
 
@@ -74,23 +77,37 @@ npm run dev
 | 演示用户 | test / wanderer / family | 均为 123456 |
 | 后台管理员 | admin | admin123 |
 
-## 四、AI Agent 模块设计（轻量化）
+## 四、AI Agent 模块设计（Spring AI 框架版）
 
 ```
-用户消息 → AgentController → LlmAgentService（感知-规划-行动-记忆）
-   ├─ 感知：加载会话历史(chat_message) + 用户偏好(user_preference) 拼入系统提示词
-   ├─ 规划：LLM 输出 JSON 协议 {"action":"tool"/"answer",...}
-   ├─ 行动：ToolRegistry 工具调用（最多3轮，结果回传 LLM 组织回答）
-   │        ├─ search_attractions 景点检索
-   │        ├─ search_hotels      酒店检索
-   │        └─ create_itinerary   行程规划 → travel_route/route_attraction 落库
-   └─ 记忆：消息/工具调用/token用量/耗时 全部落库（agent_task 审计表）
+用户消息 → AgentController → SpringAiAgentService（Spring AI ChatClient 驱动）
+   ├─ 会话管理：PostgreSQL travel_agent.chat_session（与业务 MySQL 双库隔离）
+   ├─ 对话：ChatClient.prompt().tools(SpringAiTools) —— 原生 function calling
+   │        ├─ search_attractions 景点检索（@Tool）
+   │        ├─ search_hotels      酒店检索（@Tool）
+   │        └─ create_itinerary   行程规划（@Tool）→ MySQL travel_route/route_attraction 落库
+   ├─ 记忆：MessageWindowChatMemory（滑窗 20 条）
+   │        └─ RedisChatMemoryRepository 两级仓库：Redis 热缓存（TTL 7天）+ PG spring_ai_chat_memory 持久化
+   └─ 审计：token 用量/耗时/工具链 → PG agent_task（后台看板统计走 PG）
 ```
 
-- **LLM 接入**：默认走 OpenAI 兼容网关（API Key 方式，`application.yml -> travel.agent`），模型 GLM-4.7；
-  也支持一键切换本地 Ollama（`provider: ollama`，零费用演示方案）
-- **可靠性**：LLM 不可用时自动降级为本地规则应答；工具调用最多 3 轮防死循环；输出协议解析兼容代码块包裹
-- **个性化**：用户偏好（类型/预算/出行方式）注入系统提示词，回答与行程生成均考虑个人画像
+- **框架接入**：Spring AI 1.1.8 BOM（适配 Boot 3.5；2.x 需 Boot 4），`spring-ai-starter-model-openai`
+  走 OpenAI 兼容网关（`spring.ai.openai.*`），模型 GLM-4.7（官方支持 tool_calls，已验证）
+- **可靠性**：LLM/网关/Redis 任一不可用时自动降级（PG 兜底 + 本地规则应答）；
+  Redis 写失败不影响主流程（write-through 尽力缓存）
+- **扩展预留**：上下文压缩可替换 ChatMemory 实现；知识库（RAG）可加
+  `spring-ai-starter-vector-store-pgvector` + QuestionAnswerAdvisor，本期未启用
+
+### AI 环境准备
+
+```bash
+# 1. PostgreSQL：建库 + 建表
+"E:\PostgreSQL17\bin\psql.exe" -U postgres -h localhost -c "CREATE DATABASE travel_agent;"
+"E:\PostgreSQL17\bin\psql.exe" -U postgres -h localhost -d travel_agent -f sql/travel_agent_pg.sql
+
+# 2. Redis（Docker，关闭 protected mode 以接受宿主机转发连接）
+docker run -d --name redis-ai -p 6379:6379 redis:8.10.1 redis-server --protected-mode no --appendonly yes
+```
 
 ## 五、数据采集（Python 爬虫）
 
@@ -132,7 +149,7 @@ Spring Boot 静态映射 `/uploads/**` 对外提供访问，`attraction.image_ur
 | ✅ 3. 前台页面 | 酒店/餐饮/路线列表详情、收藏、评价（含审核）、浏览行为埋点 | 已完成 |
 | ✅ 4. 订单模块 | 门票下单/模拟支付/取消、酒店预订（日期房晚计算）、超时定时自动取消、前后台订单/预订管理 | 已完成 |
 | ✅ 5. 推荐算法 | 用户画像 + 基于内容CB + ItemCF协同过滤 + 热度兜底，混合加权融合，推荐理由可解释，结果落库含点击回写 | 已完成 |
-| ✅ 6. AI Agent | API Key 接入 GLM-4.7（OpenAI 兼容网关）：多轮对话记忆、JSON协议工具调用、AI 行程规划落库、任务审计 | 已完成 |
+| ✅ 6. AI Agent | **Spring AI 1.1.8 框架**：ChatClient + @Tool 原生函数调用（GLM-4.7 网关）、ChatMemory 滑窗记忆（Redis 缓存 + PostgreSQL 持久化双库）、AI 行程规划落库、任务审计 | 已完成 |
 | ✅ 7. 数据可视化 | 后台数据看板：汇总卡片、热门TOP、目的地/分类分布、偏好雷达、近7天趋势、推荐点击率/Agent 统计 | 已完成 |
 | 8. 测试完善 | 接口测试、推荐效果对比实验数据、论文截图 | |
 

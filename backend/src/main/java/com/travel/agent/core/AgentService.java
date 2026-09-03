@@ -1,12 +1,12 @@
 package com.travel.agent.core;
 
-import com.travel.entity.ChatMessage;
-import com.travel.entity.ChatSession;
+import com.travel.vo.ChatMessageVO;
+import com.travel.vo.ChatSessionVO;
 
 import java.util.List;
 
 /**
- * 智能体对话服务接口（LLM 驱动 + 工具调用 + 会话记忆）
+ * 智能体对话服务接口（Spring AI 驱动 + 原生工具调用 + 会话记忆）
  */
 public interface AgentService {
 
@@ -19,13 +19,20 @@ public interface AgentService {
      */
     ChatResult chat(Integer userId, Integer sessionId, String message);
 
+    /**
+     * 流式对话：模型生成的增量文本通过 sink 实时回调（SSE 推送给前端），
+     * 返回值与 chat() 一致（含完整回复与会话ID）
+     */
+    ChatResult chatStream(Integer userId, Integer sessionId, String message,
+                          java.util.function.Consumer<String> sink);
+
     /** 我的会话列表（按最近更新排序） */
-    List<ChatSession> mySessions(Integer userId);
+    List<ChatSessionVO> mySessions(Integer userId);
 
     /** 某会话的历史消息（校验归属） */
-    List<ChatMessage> messages(Integer userId, Integer sessionId);
+    List<ChatMessageVO> messages(Integer userId, Integer sessionId);
 
-    /** 删除会话（级联删除消息） */
+    /** 删除会话（级联删除消息与记忆） */
     void deleteSession(Integer userId, Integer sessionId);
 
     /** 对话结果 */

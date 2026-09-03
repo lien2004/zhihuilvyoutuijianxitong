@@ -3,7 +3,7 @@
     <el-aside width="220px" class="admin-aside">
       <div class="admin-logo">
         <el-icon :size="24"><Setting /></el-icon>
-        <span>智慧旅游后台</span>
+        <span>智慧旅游后台管理系统</span>
       </div>
       <el-menu :default-active="activeMenu" router background-color="#001529" text-color="#ffffffb3"
                active-text-color="#ffffff" class="admin-menu">
