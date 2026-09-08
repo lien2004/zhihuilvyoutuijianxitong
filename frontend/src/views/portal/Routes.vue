@@ -69,8 +69,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { pageRoutes } from '@/api/travel'
-import { agentChat } from '@/api/agent'
+import { pageRoutes, aiGenerateRoute } from '@/api/travel'
 
 const router = useRouter()
 const loading = ref(false)
@@ -98,12 +97,16 @@ const generate = async () => {
   if (!aiForm.destination.trim()) { ElMessage.warning('请填写目的地'); return }
   aiLoading.value = true
   try {
-    const pref = aiForm.preference.trim() ? `，偏好${aiForm.preference.trim()}` : ''
-    const res = await agentChat({ message: `帮我规划一份${aiForm.days}天的${aiForm.destination.trim()}行程${pref}` })
-    const rid = res.data.reply.match(/(\d+)"\s*:\s*true/) ? null : null
-    ElMessage.success('AI 行程已生成并保存到路线列表！')
+    const res = await aiGenerateRoute({
+      destination: aiForm.destination.trim(),
+      days: aiForm.days,
+      preference: aiForm.preference.trim() || undefined,
+    })
+    ElMessage.success(`AI 行程「${res.data.title}」已生成并保存到路线列表！`)
     aiVisible.value = false
     search()
+    // 直接跳转到新生成的路线详情
+    if (res.data.routeId) router.push(`/routes/${res.data.routeId}`)
   } catch { /* 拦截器已提示 */ }
   finally { aiLoading.value = false }
 }

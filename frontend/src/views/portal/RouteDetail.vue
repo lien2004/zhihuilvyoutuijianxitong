@@ -111,6 +111,10 @@ const target = computed(() => items.value.find((i) => i.longitude && i.latitude)
 
 const loadPlan = async () => {
   if (!locationStore.lng || !target.value) return
+  // china 地图为 echarts 全局单例注册：未访问过数据大屏时需先注册，否则 setOption 抛错
+  try {
+    await fetch('/map/china.json').then((r) => r.json()).then((geo) => echarts.registerMap('china', geo))
+  } catch { /* 地图数据缺失时跳过绘制 */ }
   const res = await planRoute({
     fromLng: locationStore.lng, fromLat: locationStore.lat,
     toLng: target.value.longitude, toLat: target.value.latitude, mode: mode.value,
@@ -158,7 +162,7 @@ const loadDetail = async (id) => {
     route.value = res.data.route || {}
     items.value = res.data.items || []
     window.scrollTo({ top: 0 })
-    loadPlan()
+    loadPlan().catch(() => { /* 出行规划失败不影响详情展示 */ })
   } finally {
     loading.value = false
   }

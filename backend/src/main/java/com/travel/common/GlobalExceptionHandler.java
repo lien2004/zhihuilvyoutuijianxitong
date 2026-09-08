@@ -27,6 +27,12 @@ public class GlobalExceptionHandler {
         return Result.fail(400, message);
     }
 
+    /** 静态资源不存在（如图片 404）：返回 404 而非伪 500，避免前端把缺图当系统故障 */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public Result<Void> handleNoResource(org.springframework.web.servlet.resource.NoResourceFoundException e) {
+        return Result.fail(404, "资源不存在");
+    }
+
     /** 未知异常：不向前端暴露堆栈信息 */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleException(Exception e) {

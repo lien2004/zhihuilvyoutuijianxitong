@@ -30,7 +30,7 @@ public class SpringAiTools {
     private final TravelNoteService noteService;
     private final TravelNewsService newsService;
     private final DestinationService destinationService;
-    private final ItineraryGenerator itineraryGenerator;
+    private final LlmItineraryPlanner llmItineraryPlanner;
     private final ToolCallRecorder recorder;
 
     @Tool(description = "检索旅游平台收录的真实景点（含分类/免费收费/想去人数/浏览量/门票/评分）。用户询问景点、查找、推荐游玩去处时必须先调用；返回为空表示平台未收录，此时才可用 AI 知识补全并标注🤖")
@@ -102,7 +102,7 @@ public class SpringAiTools {
         recorder.record("create_itinerary");
         Integer userId = SessionContext.currentUserId();
         try {
-            String result = itineraryGenerator.generate(
+            String result = llmItineraryPlanner.planAndSave(
                     userId,
                     destinationName,
                     days == null ? 2 : days,

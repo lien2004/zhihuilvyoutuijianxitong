@@ -21,19 +21,21 @@ const router = useRouter()
 const userStore = useUserStore()
 const favorited = ref(false)
 
-// itemId 由父页面异步加载（初始为 undefined），等有值再请求，避免缺参报错
-watch(() => props.itemId, (id) => {
-  if ((id !== undefined && id !== null && id !== '') && userStore.isLoggedIn) {
-    loadStatus()
-  }
-}, { immediate: true })
-
 const loadStatus = async () => {
   try {
     const res = await favoriteStatus(props.itemType, props.itemId)
     favorited.value = res.data.favorited
   } catch { /* 忽略 */ }
 }
+
+// itemId 由父页面异步加载（初始为 undefined），等有值再请求，避免缺参报错。
+// 注意：loadStatus 必须声明在本 watch 之前——immediate:true 会在 setup 阶段同步执行回调，
+// 若声明在后会触发 TDZ ReferenceError（v-if 内挂载时 itemId 已就绪即复现）
+watch(() => props.itemId, (id) => {
+  if ((id !== undefined && id !== null && id !== '') && userStore.isLoggedIn) {
+    loadStatus()
+  }
+}, { immediate: true })
 
 const toggle = async () => {
   if (!userStore.isLoggedIn) {

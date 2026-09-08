@@ -33,6 +33,9 @@ export const pageRoutes = (params) => request.get('/routes/page', { params })
 /** 路线详情（含逐日行程） */
 export const getRoute = (id) => request.get(`/routes/${id}`)
 
+/** AI 一键生成路线（确定性落库，返回 { routeId, title, days }；生成较慢，超时放宽） */
+export const aiGenerateRoute = (data) => request.post('/routes/ai-generate', null, { params: data, timeout: 60000 })
+
 /** 景点实时天气（按经纬度，无坐标返回空） */
 export const getAttractionWeather = (id) => request.get(`/attractions/${id}/weather`)
 
