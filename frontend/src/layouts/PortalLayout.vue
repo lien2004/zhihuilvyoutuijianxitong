@@ -18,15 +18,14 @@
         </el-menu>
 
         <div class="header-right">
+          <el-tooltip v-if="userStore.isLoggedIn" content="全国旅游景点数据大屏" placement="bottom">
+            <button class="screen-btn" @click="$router.push('/screen')">
+              <el-icon><DataAnalysis /></el-icon>&nbsp;数据大屏
+            </button>
+          </el-tooltip>
           <div v-if="userStore.isLoggedIn && locationText" class="loc-chip" :title="locationDetail">
             <el-icon><Location /></el-icon>&nbsp;{{ locationText }}
           </div>
-          <el-button type="primary" plain round size="small" @click="$router.push('/agent')">
-            <el-icon><MagicStick /></el-icon>&nbsp;AI 助手
-          </el-button>
-          <el-button type="warning" plain round size="small" @click="$router.push('/screen')">
-            <el-icon><DataAnalysis /></el-icon>&nbsp;数据大屏
-          </el-button>
           <template v-if="userStore.isLoggedIn">
             <el-dropdown>
               <span class="user-name">
@@ -35,7 +34,7 @@
               </span>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item @click="$router.push('/profile/info')">个人中心</el-dropdown-item>
+                  <el-dropdown-item divided @click="$router.push('/profile/info')">个人中心</el-dropdown-item>
                   <el-dropdown-item v-if="userStore.isAdmin" divided @click="$router.push('/admin/dashboard')">进入后台</el-dropdown-item>
                   <el-dropdown-item divided @click="logout">退出登录</el-dropdown-item>
                 </el-dropdown-menu>
@@ -57,6 +56,9 @@
     <el-footer class="portal-footer">
       智慧旅游推荐系统
     </el-footer>
+
+    <!-- 全局 AI 助手悬浮球（所有页面可用） -->
+    <FloatingAgent />
   </el-container>
 </template>
 
@@ -67,6 +69,7 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { getLocationByIp, regeoLocation } from '@/api/travel'
 import { useLocationStore } from '@/stores/location'
+import FloatingAgent from '@/components/FloatingAgent.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -77,6 +80,9 @@ const activeMenu = computed(() => '/' + (route.path.split('/')[1] || ''))
 const locationText = ref('')
 const locationDetail = ref('')
 
+// 高德对无法识别的字段会返回 []，过滤掉这类异常值
+const pickLoc = (loc) => ['city', 'province'].map((k) => (loc ? loc[k] : '')).find((v) => v && v !== '[]') || ''
+
 // 定位：先 IP 粗定位立即显示，浏览器授权后用 GPS 坐标逆地理精确覆盖
 const locate = async () => {
   if (!userStore.isLoggedIn) return
@@ -84,7 +90,7 @@ const locate = async () => {
     const res = await getLocationByIp()
     const loc = res.data
     if (loc && (loc.city || loc.province)) {
-      locationText.value = loc.city || loc.province
+      locationText.value = pickLoc(loc)
       locationDetail.value = `IP定位：${loc.province || ''} ${loc.city || ''}`
       locationStore.setLocation({ city: loc.city, province: loc.province, source: 'ip' })
     }
@@ -97,7 +103,7 @@ const locate = async () => {
           const res = await regeoLocation(pos.coords.longitude, pos.coords.latitude)
           const loc = res.data
           if (loc && (loc.city || loc.province)) {
-            locationText.value = loc.city || loc.province
+            locationText.value = pickLoc(loc)
             locationDetail.value = `GPS定位：${loc.province || ''} ${loc.city || ''}`
             locationStore.setLocation({ lng: pos.coords.longitude, lat: pos.coords.latitude,
               city: loc.city, province: loc.province, source: 'gps' })
@@ -165,6 +171,23 @@ onMounted(locate)
   display: flex;
   align-items: center;
   gap: 10px;
+}
+/* 数据大屏入口（位于定位芯片左侧） */
+.screen-btn {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--brand-2);
+  background: rgba(47, 111, 228, 0.08);
+  border: 1px solid rgba(47, 111, 228, 0.2);
+  border-radius: 999px;
+  padding: 5px 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.screen-btn:hover {
+  background: rgba(47, 111, 228, 0.16);
 }
 .loc-chip {
   display: flex;

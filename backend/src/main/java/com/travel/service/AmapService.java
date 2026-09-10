@@ -111,10 +111,14 @@ public class AmapService {
         if (component == null) {
             return null;
         }
+        // 直辖市等场景高德会把 city 返回为空数组 []，统一走 textOrNull 容错，取不到时回退省名
+        String province = StrUtil.nullToEmpty(textOrNull(component.get("province")));
+        String city = textOrNull(component.get("city"));
+        String adcode = StrUtil.nullToEmpty(textOrNull(component.get("adcode")));
         Map<String, Object> result = new java.util.HashMap<>();
-        result.put("province", component.getStr("province", ""));
-        result.put("city", component.getStr("city", "").isBlank() ? component.getStr("province", "") : component.getStr("city", ""));
-        result.put("adcode", component.getStr("adcode", ""));
+        result.put("province", province);
+        result.put("city", city == null ? province : city);
+        result.put("adcode", adcode);
         result.put("source", "gps");
         return result;
     }

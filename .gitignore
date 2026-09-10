@@ -18,3 +18,5 @@ logs/
 uploads/
 .DS_Store
 crawler/tmp/
+__pycache__/
+*.pyc

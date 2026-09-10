@@ -68,6 +68,80 @@
             <el-empty :image-size="60" description="该景点暂无坐标信息，无法查询天气" />
           </el-card>
 
+          <!-- 附近酒店 -->
+          <el-card shadow="never" class="block-card" v-if="nearbyHotels.length">
+            <template #header>
+              <div class="nearby-header">
+                <b>🏨 附近酒店推荐</b>
+                <el-button text type="primary" @click="$router.push('/hotels')">
+                  更多酒店 <el-icon><ArrowRight /></el-icon>
+                </el-button>
+              </div>
+            </template>
+            <div class="nearby-list">
+              <div v-for="h in nearbyHotels" :key="h.hotelId" class="nearby-hotel"
+                   @click="$router.push(`/hotels/${h.hotelId}`)">
+                <el-image :src="h.imageUrl" fit="cover" class="nearby-img">
+                  <template #error>
+                    <div class="nearby-img-fallback"><el-icon :size="24"><OfficeBuilding /></el-icon></div>
+                  </template>
+                </el-image>
+                <div class="nearby-info">
+                  <div class="nearby-name" :title="h.name">{{ h.name }}</div>
+                  <div class="nearby-meta">
+                    <el-tag size="small" type="warning" effect="plain">{{ h.categoryName || '酒店' }}</el-tag>
+                    <span class="nearby-rating" v-if="h.rating">⭐ {{ h.rating }}</span>
+                    <span class="nearby-dist" v-if="h.distance != null">距景点 {{ h.distance }} km</span>
+                  </div>
+                  <div class="nearby-addr" :title="h.address">{{ h.address || destName }}</div>
+                </div>
+                <div class="nearby-right">
+                  <div class="nearby-price">¥<span>{{ h.price }}</span><small>/晚起</small></div>
+                  <el-button type="primary" size="small" round @click.stop="$router.push(`/hotels/${h.hotelId}`)">
+                    立即预订
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </el-card>
+
+          <!-- 附近特色美食 -->
+          <el-card shadow="never" class="block-card" v-if="nearbyFoods.length">
+            <template #header>
+              <div class="nearby-header">
+                <b>🍜 附近特色美食</b>
+                <el-button text type="primary" @click="$router.push('/restaurants')">
+                  更多美食 <el-icon><ArrowRight /></el-icon>
+                </el-button>
+              </div>
+            </template>
+            <div class="nearby-list">
+              <div v-for="f in nearbyFoods" :key="f.restaurantId" class="nearby-hotel"
+                   @click="$router.push(`/restaurants/${f.restaurantId}`)">
+                <el-image :src="f.imageUrl" fit="cover" class="nearby-img">
+                  <template #error>
+                    <div class="nearby-img-fallback"><el-icon :size="24"><Food /></el-icon></div>
+                  </template>
+                </el-image>
+                <div class="nearby-info">
+                  <div class="nearby-name" :title="f.name">{{ f.name }}</div>
+                  <div class="nearby-meta">
+                    <el-tag size="small" type="success" effect="plain">{{ f.categoryName || '美食' }}</el-tag>
+                    <span class="nearby-rating" v-if="f.rating">⭐ {{ f.rating }}</span>
+                    <span class="nearby-dist" v-if="f.distance != null">距景点 {{ f.distance }} km</span>
+                  </div>
+                  <div class="nearby-addr" :title="f.address">{{ f.address || destName }}</div>
+                </div>
+                <div class="nearby-right">
+                  <div class="nearby-price">¥<span>{{ f.avgPrice }}</span><small>/人</small></div>
+                  <el-button type="primary" size="small" plain round
+                             @click.stop="$router.push(`/restaurants/${f.restaurantId}`)">去吃吃看
+                  </el-button>
+                </div>
+              </div>
+            </div>
+          </el-card>
+
           <!-- 评价 -->
           <el-card shadow="never" class="block-card">
             <template #header><b>💬 景点评价（{{ totalReviews }}）</b></template>
@@ -154,7 +228,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getAttraction, getAttractionStats, getAttractionWeather, toggleWant } from '@/api/travel'
+import { getAttraction, getAttractionStats, getAttractionWeather, toggleWant, getNearbyHotels, getNearbyRestaurants } from '@/api/travel'
 import { getSimilar } from '@/api/recommend'
 import { listDestinations, listCategories } from '@/api/travel'
 import { parseTags } from '@/utils/format'
@@ -168,6 +242,8 @@ const userStore = useUserStore()
 const loading = ref(false)
 const detail = ref({})
 const similar = ref([])
+const nearbyHotels = ref([])
+const nearbyFoods = ref([])
 const weather = ref(null)
 const weatherLoaded = ref(false)
 const stats = ref({ recommendCount: 0, wanted: false, wantCount: 0 })
@@ -256,6 +332,8 @@ const loadDetail = async (id) => {
     loadStats()
     loadWeather()
     getSimilar(id, 4).then((r) => (similar.value = r.data)).catch(() => {})
+    getNearbyHotels(id, 6).then((r) => (nearbyHotels.value = r.data || [])).catch(() => {})
+    getNearbyRestaurants(id, 6).then((r) => (nearbyFoods.value = r.data || [])).catch(() => {})
     window.scrollTo({ top: 0 })
   } finally {
     loading.value = false
@@ -483,5 +561,95 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   font-size: 13px;
+}
+.nearby-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.nearby-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.nearby-hotel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: box-shadow 0.2s, border-color 0.2s, transform 0.2s;
+}
+.nearby-hotel:hover {
+  border-color: rgba(47, 111, 228, 0.35);
+  box-shadow: 0 6px 18px rgba(28, 63, 170, 0.1);
+  transform: translateY(-2px);
+}
+.nearby-img {
+  width: 108px;
+  height: 82px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.nearby-img-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(120deg, #eef2fb, #e6f7f6);
+  color: #b0b6bf;
+  border-radius: 8px;
+}
+.nearby-info {
+  flex: 1;
+  min-width: 0;
+}
+.nearby-name {
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nearby-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-sub);
+  margin-bottom: 6px;
+}
+.nearby-dist {
+  color: #00a29a;
+  background: rgba(0, 178, 169, 0.08);
+  border-radius: 10px;
+  padding: 1px 8px;
+}
+.nearby-addr {
+  font-size: 12px;
+  color: #a8abb2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nearby-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+.nearby-price {
+  color: #ff7d5a;
+  margin-bottom: 8px;
+}
+.nearby-price span {
+  font-size: 22px;
+  font-weight: 800;
+}
+.nearby-price small {
+  color: #a8abb2;
+  font-size: 12px;
 }
 </style>

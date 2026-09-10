@@ -6,12 +6,15 @@ import com.travel.entity.Restaurant;
 import com.travel.security.UserContext;
 import com.travel.service.BehaviorService;
 import com.travel.service.RestaurantService;
+import com.travel.vo.RestaurantNearbyVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 餐饮接口（浏览类接口免登录）
@@ -33,6 +36,20 @@ public class RestaurantController {
                                           @RequestParam(required = false) Integer categoryId,
                                           @RequestParam(required = false) String sort) {
         return Result.ok(restaurantService.pageQuery(page, size, keyword, destinationId, categoryId, sort));
+    }
+
+    /** 景点附近的美食（同城、按直线距离排序，含人均与菜系） */
+    @GetMapping("/nearby")
+    public Result<List<RestaurantNearbyVO>> nearby(@RequestParam Integer attractionId,
+                                                   @RequestParam(defaultValue = "6") Integer limit) {
+        return Result.ok(restaurantService.nearbyAttraction(attractionId, limit == null ? 6 : limit));
+    }
+
+    /** 酒店附近的美食（同城、按直线距离排序） */
+    @GetMapping("/nearby-hotel")
+    public Result<List<RestaurantNearbyVO>> nearbyHotel(@RequestParam Integer hotelId,
+                                                        @RequestParam(defaultValue = "6") Integer limit) {
+        return Result.ok(restaurantService.nearbyHotel(hotelId, limit == null ? 6 : limit));
     }
 
     /** 餐厅详情（登录用户记录浏览行为） */

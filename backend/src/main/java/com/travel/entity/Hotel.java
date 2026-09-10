@@ -42,6 +42,16 @@ public class Hotel {
     private String address;
 
     /**
+     * 经度（GCJ02，用于按距离查景点附近酒店）
+     */
+    private BigDecimal longitude;
+
+    /**
+     * 纬度（GCJ02）
+     */
+    private BigDecimal latitude;
+
+    /**
      * 酒店描述
      */
     private String description;

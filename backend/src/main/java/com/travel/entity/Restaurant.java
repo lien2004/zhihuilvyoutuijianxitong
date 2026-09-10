@@ -42,6 +42,16 @@ public class Restaurant {
     private String address;
 
     /**
+     * 经度（GCJ02，用于按距离查景点/酒店附近美食）
+     */
+    private BigDecimal longitude;
+
+    /**
+     * 纬度（GCJ02）
+     */
+    private BigDecimal latitude;
+
+    /**
      * 餐厅描述
      */
     private String description;

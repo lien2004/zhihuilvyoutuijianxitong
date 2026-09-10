@@ -15,8 +15,11 @@
         </el-image>
         <div class="detail-info">
           <h2 style="margin: 0 0 12px">{{ detail.name }}</h2>
-          <div class="info-row"><span class="rating">⭐ {{ detail.rating }} 分</span>
-            <el-tag type="warning" effect="plain" size="small">酒店</el-tag></div>
+          <div class="info-row">
+            <span class="rating">⭐ {{ detail.rating }} 分</span>
+            <el-tag type="warning" effect="plain" size="small">{{ starName }}</el-tag>
+            <el-tag v-if="nearSpot" type="success" effect="plain" size="small">📍 近{{ nearSpot }}</el-tag>
+          </div>
           <div class="info-row"><el-icon><Location /></el-icon>{{ detail.address || '暂无地址' }}</div>
           <div class="info-row"><el-icon><Iphone /></el-icon>{{ detail.phone || '暂无电话' }}</div>
           <div class="info-row price-line">¥<span class="price">{{ detail.price }}</span><small> 起/晚</small></div>
@@ -30,8 +33,38 @@
       <el-divider />
       <h3 class="card-title">酒店介绍</h3>
       <p class="desc">{{ detail.description || '暂无介绍' }}</p>
+      <div class="detail-tags" v-if="tagList.length">
+        <el-tag v-for="t in tagList" :key="t" effect="plain" round size="small">{{ t }}</el-tag>
+      </div>
 
       <el-divider />
+
+      <!-- 酒店附近特色美食 -->
+      <template v-if="nearbyFoods.length">
+        <h3 class="card-title">🍜 酒店附近特色美食</h3>
+        <div class="food-list">
+          <div v-for="f in nearbyFoods" :key="f.restaurantId" class="food-item"
+               @click="$router.push(`/restaurants/${f.restaurantId}`)">
+            <el-image :src="f.imageUrl" fit="cover" class="food-img">
+              <template #error>
+                <div class="img-placeholder food-placeholder"><el-icon :size="22"><Food /></el-icon></div>
+              </template>
+            </el-image>
+            <div class="food-info">
+              <div class="food-name">{{ f.name }}</div>
+              <div class="food-meta">
+                <el-tag size="small" type="success" effect="plain">{{ f.categoryName || '美食' }}</el-tag>
+                <span v-if="f.rating">⭐ {{ f.rating }}</span>
+                <span v-if="f.distance != null">距酒店 {{ f.distance }} km</span>
+              </div>
+              <div class="food-addr" :title="f.address">{{ f.address || '暂无地址' }}</div>
+            </div>
+            <div class="food-right">¥<span>{{ f.avgPrice }}</span><small>/人</small></div>
+          </div>
+        </div>
+        <el-divider />
+      </template>
+
       <ReviewsSection item-type="hotel" :item-id="detail.hotelId" />
     </el-card>
 
@@ -77,9 +110,10 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getHotel } from '@/api/travel'
+import { getHotel, listCategories, getNearbyRestaurantsByHotel } from '@/api/travel'
 import { createBooking } from '@/api/order'
 import { useUserStore } from '@/stores/user'
+import { parseTags } from '@/utils/format'
 import FavoriteButton from '@/components/FavoriteButton.vue'
 import ReviewsSection from '@/components/ReviewsSection.vue'
 
@@ -88,6 +122,16 @@ const router = useRouter()
 const userStore = useUserStore()
 const loading = ref(false)
 const detail = ref({})
+const hotelCats = ref([])
+const nearbyFoods = ref([])
+
+const starName = computed(() =>
+  hotelCats.value.find((c) => c.categoryId === detail.value.categoryId)?.name || '酒店')
+const tagList = computed(() => parseTags(detail.value.tags))
+const nearSpot = computed(() => {
+  const t = tagList.value.find((tag) => tag.startsWith('近'))
+  return t ? t.slice(1) : ''
+})
 
 const bookVisible = ref(false)
 const submitting = ref(false)
@@ -141,9 +185,13 @@ onMounted(async () => {
   try {
     const res = await getHotel(route.params.id)
     detail.value = res.data || {}
+    getNearbyRestaurantsByHotel(route.params.id, 6)
+      .then((r) => (nearbyFoods.value = r.data || []))
+      .catch(() => {})
   } finally {
     loading.value = false
   }
+  listCategories('hotel').then((r) => (hotelCats.value = r.data || []))
 })
 </script>
 
@@ -208,5 +256,78 @@ onMounted(async () => {
   line-height: 1.9;
   font-size: 14px;
   margin: 0;
+}
+.detail-tags {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.food-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.food-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.food-item:hover {
+  border-color: rgba(103, 194, 58, 0.45);
+  box-shadow: 0 6px 18px rgba(103, 194, 58, 0.1);
+}
+.food-img {
+  width: 96px;
+  height: 72px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+.food-placeholder {
+  height: 72px;
+}
+.food-info {
+  flex: 1;
+  min-width: 0;
+}
+.food-name {
+  font-weight: 600;
+  margin-bottom: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.food-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #909399;
+  margin-bottom: 5px;
+}
+.food-addr {
+  font-size: 12px;
+  color: #a8abb2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.food-right {
+  color: #f56c6c;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.food-right span {
+  font-size: 20px;
+  font-weight: 700;
+}
+.food-right small {
+  color: #909399;
+  font-size: 12px;
 }
 </style>

@@ -1004,6 +1004,8 @@ CREATE TABLE `restaurant`  (
   `destination_id` int NULL DEFAULT NULL COMMENT '目的地ID',
   `category_id` int NULL DEFAULT NULL COMMENT '分类ID（菜系类型）',
   `address` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '详细地址',
+  `longitude` decimal(10, 6) NULL DEFAULT NULL COMMENT '经度（GCJ02，用于附近美食计算）',
+  `latitude` decimal(10, 6) NULL DEFAULT NULL COMMENT '纬度（GCJ02）',
   `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '餐厅描述',
   `avg_price` decimal(10, 2) NULL DEFAULT 0.00 COMMENT '人均消费',
   `rating` decimal(3, 1) NULL DEFAULT 0.0 COMMENT '评分：0.0-5.0',
@@ -1022,12 +1024,12 @@ CREATE TABLE `restaurant`  (
 -- ----------------------------
 -- Records of restaurant
 -- ----------------------------
-INSERT INTO `restaurant` VALUES (1, '全聚德烤鸭店（前门店）', 1, 10, '北京市东城区前门大街30号', '中华老字号烤鸭名店，挂炉烤鸭果木香气浓郁，鸭皮酥脆、肉质鲜嫩，配以荷叶饼、甜面酱与葱丝，是北京味道的代表。', 160.00, 4.5, '010-67011379', NULL, '[\"老字号\", \"烤鸭\", \"宴请\"]', 1, '2026-09-01 11:00:00');
-INSERT INTO `restaurant` VALUES (2, '老米家大雨羊肉泡馍', 2, 13, '陕西省西安市莲湖区西羊市街', '回民街人气泡馍老店，牛羊肉汤头醇厚不膻，馍块吸饱汤汁后绵韧有嚼劲，配糖蒜与辣酱，是西安最具代表性的早餐与正餐。', 48.00, 4.6, '029-87258888', NULL, '[\"老字号\", \"回民街\", \"小吃\"]', 1, '2026-09-01 11:00:00');
-INSERT INTO `restaurant` VALUES (3, '小龙坎火锅（春熙路店）', 3, 10, '四川省成都市锦江区东大街', '成都人气火锅品牌，牛油红锅麻辣鲜香，鲜毛肚、嫩牛肉与虾滑是必点招牌，排队火爆建议提前取号。', 110.00, 4.6, '028-65531111', NULL, '[\"火锅\", \"川味\", \"人气\"]', 1, '2026-09-01 11:00:00');
-INSERT INTO `restaurant` VALUES (4, '楼外楼（孤山路店）', 4, 10, '浙江省杭州市西湖区孤山路30号', '创建于1848年的杭帮菜名店，坐拥西湖湖景，西湖醋鱼、龙井虾仁、东坡肉等经典菜品家喻户晓，游湖用餐两相宜。', 150.00, 4.5, '0571-87969023', NULL, '[\"老字号\", \"杭帮菜\", \"湖景\"]', 1, '2026-09-01 11:00:00');
-INSERT INTO `restaurant` VALUES (5, '林姐香味海鲜（第一市场店）', 5, 13, '海南省三亚市天涯区新建街第一市场', '三亚第一市场人气海鲜加工店，可自购海鲜现场加工，香辣蟹、蒜蓉粉丝扇贝与椒盐皮皮虾是招牌，性价比高。', 128.00, 4.5, '0898-88259999', NULL, '[\"海鲜\", \"加工店\", \"市场直购\"]', 1, '2026-09-01 11:00:00');
-INSERT INTO `restaurant` VALUES (6, '钟水饺（文殊院店）', 3, 13, '四川省成都市青羊区文殊院街', '成都传统名小吃，水饺皮薄馅嫩，淋以复制甜红酱油与红油辣子，咸甜微辣、回味悠长，搭配红糖糍粑更佳。', 26.00, 4.4, '028-86935555', NULL, '[\"小吃\", \"老字号\", \"平价\"]', 1, '2026-09-01 11:00:00');
+INSERT INTO `restaurant` (`restaurant_id`, `name`, `destination_id`, `category_id`, `address`, `description`, `avg_price`, `rating`, `phone`, `image_url`, `tags`, `status`, `create_time`) VALUES (1, '全聚德烤鸭店（前门店）', 1, 10, '北京市东城区前门大街30号', '中华老字号烤鸭名店，挂炉烤鸭果木香气浓郁，鸭皮酥脆、肉质鲜嫩，配以荷叶饼、甜面酱与葱丝，是北京味道的代表。', 160.00, 4.5, '010-67011379', NULL, '[\"老字号\", \"烤鸭\", \"宴请\"]', 1, '2026-09-01 11:00:00');
+INSERT INTO `restaurant` (`restaurant_id`, `name`, `destination_id`, `category_id`, `address`, `description`, `avg_price`, `rating`, `phone`, `image_url`, `tags`, `status`, `create_time`) VALUES (2, '老米家大雨羊肉泡馍', 2, 13, '陕西省西安市莲湖区西羊市街', '回民街人气泡馍老店，牛羊肉汤头醇厚不膻，馍块吸饱汤汁后绵韧有嚼劲，配糖蒜与辣酱，是西安最具代表性的早餐与正餐。', 48.00, 4.6, '029-87258888', NULL, '[\"老字号\", \"回民街\", \"小吃\"]', 1, '2026-09-01 11:00:00');
+INSERT INTO `restaurant` (`restaurant_id`, `name`, `destination_id`, `category_id`, `address`, `description`, `avg_price`, `rating`, `phone`, `image_url`, `tags`, `status`, `create_time`) VALUES (3, '小龙坎火锅（春熙路店）', 3, 10, '四川省成都市锦江区东大街', '成都人气火锅品牌，牛油红锅麻辣鲜香，鲜毛肚、嫩牛肉与虾滑是必点招牌，排队火爆建议提前取号。', 110.00, 4.6, '028-65531111', NULL, '[\"火锅\", \"川味\", \"人气\"]', 1, '2026-09-01 11:00:00');
+INSERT INTO `restaurant` (`restaurant_id`, `name`, `destination_id`, `category_id`, `address`, `description`, `avg_price`, `rating`, `phone`, `image_url`, `tags`, `status`, `create_time`) VALUES (4, '楼外楼（孤山路店）', 4, 10, '浙江省杭州市西湖区孤山路30号', '创建于1848年的杭帮菜名店，坐拥西湖湖景，西湖醋鱼、龙井虾仁、东坡肉等经典菜品家喻户晓，游湖用餐两相宜。', 150.00, 4.5, '0571-87969023', NULL, '[\"老字号\", \"杭帮菜\", \"湖景\"]', 1, '2026-09-01 11:00:00');
+INSERT INTO `restaurant` (`restaurant_id`, `name`, `destination_id`, `category_id`, `address`, `description`, `avg_price`, `rating`, `phone`, `image_url`, `tags`, `status`, `create_time`) VALUES (5, '林姐香味海鲜（第一市场店）', 5, 13, '海南省三亚市天涯区新建街第一市场', '三亚第一市场人气海鲜加工店，可自购海鲜现场加工，香辣蟹、蒜蓉粉丝扇贝与椒盐皮皮虾是招牌，性价比高。', 128.00, 4.5, '0898-88259999', NULL, '[\"海鲜\", \"加工店\", \"市场直购\"]', 1, '2026-09-01 11:00:00');
+INSERT INTO `restaurant` (`restaurant_id`, `name`, `destination_id`, `category_id`, `address`, `description`, `avg_price`, `rating`, `phone`, `image_url`, `tags`, `status`, `create_time`) VALUES (6, '钟水饺（文殊院店）', 3, 13, '四川省成都市青羊区文殊院街', '成都传统名小吃，水饺皮薄馅嫩，淋以复制甜红酱油与红油辣子，咸甜微辣、回味悠长，搭配红糖糍粑更佳。', 26.00, 4.4, '028-86935555', NULL, '[\"小吃\", \"老字号\", \"平价\"]', 1, '2026-09-01 11:00:00');
 
 -- ----------------------------
 -- Table structure for review

@@ -69,10 +69,13 @@ public class RecommendServiceImpl implements RecommendService {
         List<Attraction> candidates = attractionService.list(
                 new LambdaQueryWrapper<Attraction>().eq(Attraction::getStatus, 1));
         UserProfile profile = buildProfile(userId);
+        // 分类/目的地名称映射一次性加载，避免逐条 getById 造成 N+1 查询（景点量大时全表 VO 组装会拖垮接口）
+        Map<Integer, String> catNames = loadCategoryNames();
+        Map<Integer, String> destNames = loadDestinationNames();
 
         // 冷启动：没有任何行为数据，退化为热门推荐
         if (profile.isCold()) {
-            List<RecommendItemVO> hotList = hotFallback(candidates, topK);
+            List<RecommendItemVO> hotList = hotFallback(candidates, topK, catNames, destNames);
             saveRecords(userId, hotList);
             return hotList;
         }
@@ -81,9 +84,11 @@ public class RecommendServiceImpl implements RecommendService {
         Map<Integer, Double> cfScores = itemCfScores(profile, candidates);
         Map<Integer, Double> cbScores = new HashMap<>();
         Map<Integer, Double> popScores = new HashMap<>();
+        int maxViews = candidates.stream()
+                .mapToInt(x -> x.getViewCount() == null ? 0 : x.getViewCount()).max().orElse(1);
         for (Attraction a : candidates) {
-            cbScores.put(a.getAttractionId(), cbScore(profile, a));
-            popScores.put(a.getAttractionId(), popularityScore(a, candidates));
+            cbScores.put(a.getAttractionId(), cbScore(profile, a, catNames));
+            popScores.put(a.getAttractionId(), popularity(a, maxViews));
         }
 
         // ---- 各路归一化后加权融合 ----
@@ -97,24 +102,22 @@ public class RecommendServiceImpl implements RecommendService {
                         .eq(com.travel.entity.UserFavorite::getItemType, "attraction"))
                 .stream().map(com.travel.entity.UserFavorite::getItemId).collect(Collectors.toSet());
 
-        List<RecommendItemVO> results = new ArrayList<>();
-        for (Attraction a : candidates) {
-            Integer id = a.getAttractionId();
-            if (favorited.contains(id)) {
-                continue;
-            }
-            double score = 100 * (0.45 * cbNorm.getOrDefault(id, 0.0)
-                    + 0.35 * cfNorm.getOrDefault(id, 0.0)
-                    + 0.20 * popNorm.getOrDefault(id, 0.0));
+        // 先按融合分排序取 Top-K，再组装 VO（避免对全体候选逐一构建 VO/推荐理由）
+        List<Attraction> ranked = candidates.stream()
+                .filter(a -> !favorited.contains(a.getAttractionId()))
+                .sorted(Comparator.comparingDouble((Attraction a) -> fusedScore(a.getAttractionId(), cbNorm, cfNorm, popNorm)).reversed())
+                .limit(topK)
+                .toList();
 
-            RecommendItemVO vo = toVO(a, null);
-            vo.setScore(Math.round(score * 10) / 10.0);
+        List<RecommendItemVO> top = new ArrayList<>();
+        for (Attraction a : ranked) {
+            Integer id = a.getAttractionId();
+            RecommendItemVO vo = toVO(a, null, catNames, destNames);
+            vo.setScore(Math.round(fusedScore(id, cbNorm, cfNorm, popNorm) * 100 * 10) / 10.0);
             vo.setAlgorithm("Hybrid");
-            vo.setReason(buildReason(profile, a, cbNorm.getOrDefault(id, 0.0), cfNorm.getOrDefault(id, 0.0)));
-            results.add(vo);
+            vo.setReason(buildReason(profile, a, cbNorm.getOrDefault(id, 0.0), cfNorm.getOrDefault(id, 0.0), catNames));
+            top.add(vo);
         }
-        results.sort(Comparator.comparing(RecommendItemVO::getScore).reversed());
-        List<RecommendItemVO> top = results.subList(0, Math.min(topK, results.size()));
         saveRecords(userId, top);
         return top;
     }
@@ -125,29 +128,44 @@ public class RecommendServiceImpl implements RecommendService {
         if (base == null) {
             return List.of();
         }
+        Map<Integer, String> catNames = loadCategoryNames();
+        Map<Integer, String> destNames = loadDestinationNames();
         Set<String> baseTags = parseTags(base.getTags());
+        List<Attraction> all = attractionService.list(new LambdaQueryWrapper<Attraction>()
+                .eq(Attraction::getStatus, 1).ne(Attraction::getAttractionId, attractionId));
+        // 先按相似度排序取 Top-K，再组装 VO（全量景点时逐个组装 VO/理由会产生 N+1 查询）
+        List<Attraction> ranked = all.stream()
+                .sorted(Comparator.comparingDouble((Attraction a) -> simScore(base, a, baseTags)).reversed())
+                .limit(topK)
+                .toList();
+
         List<RecommendItemVO> result = new ArrayList<>();
-        for (Attraction a : attractionService.list(new LambdaQueryWrapper<Attraction>()
-                .eq(Attraction::getStatus, 1).ne(Attraction::getAttractionId, attractionId))) {
+        for (Attraction a : ranked) {
             // 相似度 = 0.45同分类 + 0.25同目的地 + 0.20标签重合(Jaccard) + 0.10质量
-            double sameCat = base.getCategoryId() != null && base.getCategoryId().equals(a.getCategoryId()) ? 1 : 0;
-            double sameDest = base.getDestinationId() != null && base.getDestinationId().equals(a.getDestinationId()) ? 1 : 0;
+            boolean sameCat = base.getCategoryId() != null && base.getCategoryId().equals(a.getCategoryId());
+            boolean sameDest = base.getDestinationId() != null && base.getDestinationId().equals(a.getDestinationId());
             Set<String> tags = parseTags(a.getTags());
             double jaccard = jaccard(baseTags, tags);
-            double score = 0.45 * sameCat + 0.25 * sameDest + 0.20 * jaccard + 0.10 *
-                    (a.getRating() == null ? 0 : a.getRating().doubleValue() / 5);
 
-            RecommendItemVO vo = toVO(a, null);
-            vo.setScore(Math.round(score * 100 * 10) / 10.0);
+            RecommendItemVO vo = toVO(a, null, catNames, destNames);
+            vo.setScore(Math.round(simScore(base, a, baseTags) * 100 * 10) / 10.0);
             vo.setAlgorithm("CB");
-            String reason = sameCat == 1 ? "与当前景点同属「" + categoryName(a.getCategoryId()) + "」"
-                    : sameDest == 1 ? "同在「" + destinationName(a.getDestinationId()) + "」的热门景点"
+            String reason = sameCat ? "与当前景点同属「" + catNames.getOrDefault(a.getCategoryId(), "综合") + "」"
+                    : sameDest ? "同在「" + destNames.getOrDefault(a.getDestinationId(), "未知") + "」的热门景点"
                     : jaccard > 0 ? "标签高度相似：" + String.join(" / ", tags) : "高分相似景点";
             vo.setReason(reason);
             result.add(vo);
         }
-        result.sort(Comparator.comparing(RecommendItemVO::getScore).reversed());
-        return result.subList(0, Math.min(topK, result.size()));
+        return result;
+    }
+
+    /** 相似度打分：0.45同分类 + 0.25同目的地 + 0.20标签重合(Jaccard) + 0.10质量 */
+    private double simScore(Attraction base, Attraction a, Set<String> baseTags) {
+        double sameCat = base.getCategoryId() != null && base.getCategoryId().equals(a.getCategoryId()) ? 1 : 0;
+        double sameDest = base.getDestinationId() != null && base.getDestinationId().equals(a.getDestinationId()) ? 1 : 0;
+        double jaccard = jaccard(baseTags, parseTags(a.getTags()));
+        return 0.45 * sameCat + 0.25 * sameDest + 0.20 * jaccard + 0.10 *
+                (a.getRating() == null ? 0 : a.getRating().doubleValue() / 5);
     }
 
     @Override
@@ -220,14 +238,14 @@ public class RecommendServiceImpl implements RecommendService {
 
     // ==================== CB：基于内容打分 ====================
 
-    private double cbScore(UserProfile profile, Attraction a) {
+    private double cbScore(UserProfile profile, Attraction a, Map<Integer, String> catNames) {
         // 分类偏好（归一化到 0-1）
         double maxAffinity = profile.getCategoryAffinity().values().stream()
                 .mapToDouble(Double::doubleValue).max().orElse(1);
         double catScore = profile.getCategoryAffinity().getOrDefault(a.getCategoryId(), 0.0) / maxAffinity;
         // 显式偏好类型名直接命中加成
         if (StrUtil.isNotBlank(profile.getPreferredTypeNames())
-                && profile.getPreferredTypeNames().contains(StrUtil.nullToEmpty(categoryName(a.getCategoryId())))) {
+                && profile.getPreferredTypeNames().contains(catNames.getOrDefault(a.getCategoryId(), ""))) {
             catScore = Math.max(catScore, 0.8);
         }
 
@@ -313,26 +331,41 @@ public class RecommendServiceImpl implements RecommendService {
 
     // ==================== 工具方法 ====================
 
-    /** 热度兜底：浏览量归一化 + 评分加权 */
-    private List<RecommendItemVO> hotFallback(List<Attraction> candidates, int topK) {
+    /** 热度兑底：浏览量归一化 + 评分加权（先排序取 Top-K 再组装 VO，避免全量 N+1） */
+    private List<RecommendItemVO> hotFallback(List<Attraction> candidates, int topK,
+                                              Map<Integer, String> catNames, Map<Integer, String> destNames) {
+        int maxViews = candidates.stream()
+                .mapToInt(x -> x.getViewCount() == null ? 0 : x.getViewCount()).max().orElse(1);
+        List<Attraction> ranked = candidates.stream()
+                .sorted(Comparator.comparingDouble((Attraction a) -> popularity(a, maxViews) * 60
+                        + (a.getRating() == null ? 0 : a.getRating().doubleValue()) * 8).reversed())
+                .limit(topK)
+                .toList();
         List<RecommendItemVO> list = new ArrayList<>();
-        for (Attraction a : candidates) {
-            RecommendItemVO vo = toVO(a, null);
-            double score = popularityScore(a, candidates) * 60
+        for (Attraction a : ranked) {
+            RecommendItemVO vo = toVO(a, null, catNames, destNames);
+            double score = popularity(a, maxViews) * 60
                     + (a.getRating() == null ? 0 : a.getRating().doubleValue()) * 8;
             vo.setScore(Math.round(score * 10) / 10.0);
             vo.setAlgorithm("HOT");
             vo.setReason("全网热度TOP，" + a.getViewCount() + " 人浏览过");
             list.add(vo);
         }
-        list.sort(Comparator.comparing(RecommendItemVO::getScore).reversed());
-        return list.subList(0, Math.min(topK, list.size()));
+        return list;
     }
-
-    private double popularityScore(Attraction a, List<Attraction> all) {
-        int max = all.stream().mapToInt(x -> x.getViewCount() == null ? 0 : x.getViewCount()).max().orElse(1);
+    
+    /** 热度归一化（maxViews 由调用方预计算，避免循环内重复求最值） */
+    private double popularity(Attraction a, int maxViews) {
         int v = a.getViewCount() == null ? 0 : a.getViewCount();
-        return max == 0 ? 0 : (double) v / max;
+        return maxViews == 0 ? 0 : (double) v / maxViews;
+    }
+    
+    /** 三路归一化分数加权融合（0-1） */
+    private double fusedScore(Integer id, Map<Integer, Double> cbNorm, Map<Integer, Double> cfNorm,
+                              Map<Integer, Double> popNorm) {
+        return 0.45 * cbNorm.getOrDefault(id, 0.0)
+                + 0.35 * cfNorm.getOrDefault(id, 0.0)
+                + 0.20 * popNorm.getOrDefault(id, 0.0);
     }
 
     /** 把一组分数线性归一化到 0-1（各路分数尺度不同，必须归一化后再融合） */
@@ -350,8 +383,9 @@ public class RecommendServiceImpl implements RecommendService {
     }
 
     /** 生成可解释的推荐理由：哪个因子主导就解释哪个 */
-    private String buildReason(UserProfile profile, Attraction a, double cbNorm, double cfNorm) {
-        String catName = categoryName(a.getCategoryId());
+    private String buildReason(UserProfile profile, Attraction a, double cbNorm, double cfNorm,
+                               Map<Integer, String> catNames) {
+        String catName = catNames.getOrDefault(a.getCategoryId(), "综合");
         List<String> parts = new ArrayList<>();
         if (StrUtil.isNotBlank(profile.getPreferredTypeNames()) && profile.getPreferredTypeNames().contains(StrUtil.nullToEmpty(catName))) {
             parts.add("符合你偏好的「" + catName + "」");
@@ -393,13 +427,14 @@ public class RecommendServiceImpl implements RecommendService {
         }
     }
 
-    private RecommendItemVO toVO(Attraction a, Integer recommendationId) {
+    private RecommendItemVO toVO(Attraction a, Integer recommendationId,
+                                 Map<Integer, String> catNames, Map<Integer, String> destNames) {
         RecommendItemVO vo = new RecommendItemVO();
         vo.setRecommendationId(recommendationId);
         vo.setAttractionId(a.getAttractionId());
         vo.setName(a.getName());
-        vo.setDestinationName(destinationName(a.getDestinationId()));
-        vo.setCategoryName(categoryName(a.getCategoryId()));
+        vo.setDestinationName(destNames.getOrDefault(a.getDestinationId(), "未知"));
+        vo.setCategoryName(catNames.getOrDefault(a.getCategoryId(), "综合"));
         vo.setTicketPrice(a.getTicketPrice());
         vo.setRating(a.getRating());
         vo.setImageUrl(a.getImageUrl());
@@ -407,16 +442,16 @@ public class RecommendServiceImpl implements RecommendService {
         return vo;
     }
 
-    private String categoryName(Integer id) {
-        if (id == null) return "综合";
-        Category c = categoryService.getById(id);
-        return c == null ? "综合" : c.getName();
+    /** 分类名称映射一次性加载（分类表极小，全量查询远快于逐条 getById） */
+    private Map<Integer, String> loadCategoryNames() {
+        return categoryService.list().stream()
+                .collect(Collectors.toMap(Category::getCategoryId, Category::getName, (x, y) -> x));
     }
 
-    private String destinationName(Integer id) {
-        if (id == null) return "未知";
-        Destination d = destinationService.getById(id);
-        return d == null ? "未知" : d.getName();
+    /** 目的地名称映射一次性加载（避免对每个候选景点单独查询） */
+    private Map<Integer, String> loadDestinationNames() {
+        return destinationService.list().stream()
+                .collect(Collectors.toMap(Destination::getDestinationId, Destination::getName, (x, y) -> x));
     }
 
     private Set<String> parseTags(String json) {

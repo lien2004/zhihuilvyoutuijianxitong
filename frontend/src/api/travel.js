@@ -15,11 +15,23 @@ export const pageHotels = (params) => request.get('/hotels/page', { params })
 /** 酒店详情 */
 export const getHotel = (id) => request.get(`/hotels/${id}`)
 
+/** 景点附近的酒店（同城、按直线距离排序，含价格与星级） */
+export const getNearbyHotels = (attractionId, limit = 6) =>
+  request.get('/hotels/nearby', { params: { attractionId, limit } })
+
 /** 餐饮分页查询 */
 export const pageRestaurants = (params) => request.get('/restaurants/page', { params })
 
 /** 餐厅详情 */
 export const getRestaurant = (id) => request.get(`/restaurants/${id}`)
+
+/** 景点附近的美食（同城、按直线距离排序，含人均与菜系） */
+export const getNearbyRestaurants = (attractionId, limit = 6) =>
+  request.get('/restaurants/nearby', { params: { attractionId, limit } })
+
+/** 酒店附近的美食（同城、按直线距离排序） */
+export const getNearbyRestaurantsByHotel = (hotelId, limit = 6) =>
+  request.get('/restaurants/nearby-hotel', { params: { hotelId, limit } })
 
 /** 资讯分页查询 */
 export const pageNews = (params) => request.get('/news/page', { params })

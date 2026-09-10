@@ -6,12 +6,15 @@ import com.travel.entity.Hotel;
 import com.travel.security.UserContext;
 import com.travel.service.BehaviorService;
 import com.travel.service.HotelService;
+import com.travel.vo.HotelNearbyVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * 酒店接口（浏览类接口免登录）
@@ -33,6 +36,13 @@ public class HotelController {
                                      @RequestParam(required = false) Integer categoryId,
                                      @RequestParam(required = false) String sort) {
         return Result.ok(hotelService.pageQuery(page, size, keyword, destinationId, categoryId, sort));
+    }
+
+    /** 景点附近的酒店（同城、按直线距离排序，含价格与星级） */
+    @GetMapping("/nearby")
+    public Result<List<HotelNearbyVO>> nearby(@RequestParam Integer attractionId,
+                                              @RequestParam(defaultValue = "6") Integer limit) {
+        return Result.ok(hotelService.nearbyAttraction(attractionId, limit == null ? 6 : limit));
     }
 
     /** 酒店详情（登录用户记录浏览行为） */
