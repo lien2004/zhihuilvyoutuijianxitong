@@ -39,7 +39,10 @@ spring:
   # ==================== Spring AI ====================
   ai:
     model:
+      # 默认聊天模型走 OpenAI 协议（yml 兑底配置；后台 agent_config 可动态切换多协议智能体）
       chat: openai
+      # 明确指定 embedding 走 openai，避免引入 ollama/anthropic starter 后自动装配冲突
+      embedding: openai
     openai:
       base-url: https://tokendance.space/gateway
       api-key: sk-59259ae76f81c1c21b3cc06ebc037082f2c93e9427164ebc

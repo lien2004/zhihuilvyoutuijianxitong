@@ -128,7 +128,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { hotAttractions } from '@/api/travel'
+import { bannerAttractions, hotAttractions } from '@/api/travel'
 import { clickRecommend, getRecommend } from '@/api/recommend'
 import { useUserStore } from '@/stores/user'
 
@@ -163,7 +163,16 @@ const goBanner = (index) => {
   heroCarousel.value && heroCarousel.value.setActiveItem(index)
 }
 
-const tagList = (tags) => (tags || '').split(/[,，、\s]+/).filter(Boolean).slice(0, 2)
+const tagList = (tags) => {
+  // tags 可能是 JSON 数组字符串（爬虫数据）或逗号分隔字符串
+  let list = []
+  try {
+    list = JSON.parse(tags)
+  } catch {
+    list = (tags || '').split(/[,，、\s]+/)
+  }
+  return (Array.isArray(list) ? list : []).filter(Boolean).slice(0, 2)
+}
 
 const goRecommend = (item) => {
   // 点击回写，用于推荐效果统计
@@ -176,10 +185,17 @@ const goRecommend = (item) => {
 const briefDesc = (s) => (s || '').replace(/\s+/g, ' ').slice(0, 64)
 
 onMounted(async () => {
-  // 热门景点取前 5 做轮播主视觉；推荐区保留个性化能力
-  const [hot, rec] = await Promise.all([hotAttractions(5), getRecommend(8)])
-  banners.value = hot.data.records || []
-  recommendList.value = rec.data || []
+  // 轮播主视觉：知名景点优先，失败/为空时回退热门榜；推荐区保留个性化能力
+  const [ban, rec] = await Promise.all([
+    bannerAttractions(5).catch(() => null),
+    getRecommend(8).catch(() => null),
+  ])
+  banners.value = (ban?.data || []).filter((a) => a.imageUrl).slice(0, 5)
+  if (!banners.value.length) {
+    const hot = await hotAttractions(10).catch(() => null)
+    banners.value = (hot?.data || []).filter((a) => a.imageUrl).slice(0, 5)
+  }
+  recommendList.value = rec?.data || []
   loading.value = false
 })
 </script>
@@ -215,6 +231,9 @@ onMounted(async () => {
   inset: 0;
   background-size: cover;
   background-position: center;
+  /* 渐变底色兼作图片加载失败的兑底背景 */
+  background-color: #101c3d;
+  background-image: linear-gradient(118deg, #101c3d 0%, #1c3faa 55%, #00b2a9 130%);
   transform: scale(1.02);
   transition: transform 6s ease;
 }

@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import UnderConstruction from '@/components/UnderConstruction.vue'
 
 const routes = [
   { path: '/login', name: 'Login', component: () => import('@/views/auth/Login.vue') },
@@ -64,10 +63,10 @@ const routes = [
       { path: 'hotels', name: 'AdminHotels', component: () => import('@/views/admin/AdminHotels.vue') },
       { path: 'restaurants', name: 'AdminRestaurants', component: () => import('@/views/admin/AdminRestaurants.vue') },
       { path: 'reviews', name: 'AdminReviews', component: () => import('@/views/admin/AdminReviews.vue') },
-      { path: 'agent', name: 'AdminAgent', component: UnderConstruction, props: { title: 'Agent 配置', desc: '大模型地址/模型/温度参数配置（AI 模块阶段实现）' } },
-      { path: 'system', name: 'AdminSystem', component: UnderConstruction, props: { title: '系统配置', desc: '系统参数配置（system_config 表）（管理模块阶段实现）' } },
-      { path: 'logs', name: 'AdminLogs', component: UnderConstruction, props: { title: '操作日志', desc: '系统操作日志查询（管理模块阶段实现）' } },
-      { path: 'profile', name: 'AdminProfile', component: UnderConstruction, props: { title: '我的信息', desc: '管理员个人信息维护（管理模块阶段实现）' } },
+      { path: 'agent', name: 'AdminAgent', component: () => import('@/views/admin/AdminAgent.vue') },
+      { path: 'system', name: 'AdminSystem', component: () => import('@/views/admin/AdminSystem.vue') },
+      { path: 'logs', name: 'AdminLogs', component: () => import('@/views/admin/AdminLogs.vue') },
+      { path: 'profile', name: 'AdminProfile', component: () => import('@/views/admin/AdminProfile.vue') },
     ],
   },
 

@@ -6,6 +6,9 @@ export const pageAttractions = (params) => request.get('/attractions/page', { pa
 /** 热门景点 */
 export const hotAttractions = (limit = 8) => request.get('/attractions/hot', { params: { limit } })
 
+/** 首页轮播大图（知名景点优先） */
+export const bannerAttractions = (limit = 5) => request.get('/attractions/banner', { params: { limit } })
+
 /** 景点详情 */
 export const getAttraction = (id) => request.get(`/attractions/${id}`)
 

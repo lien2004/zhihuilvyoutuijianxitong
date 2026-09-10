@@ -29,9 +29,15 @@
           <template #header>
             <div class="chat-header">
               <div>
-                <h3 class="card-title" style="margin-bottom: 4px">🧭 TravelGenius · 智慧游 AI 推荐助手</h3>
+                <h3 class="card-title" style="margin-bottom: 4px">🧭 TravelGenius · 智慧游 AI 智能体助手</h3>
                 <span class="chat-sub">
-                  双引擎：🅿️ 平台真实数据（景点/路线/酒店/美食/攻略/资讯）+ 🤖 AI 专业规划补全 · 逐条解释理由
+                  智能体已接入平台全量数据（景点/路线/酒店/美食/攻略/资讯/目的地/天气/收藏/订单），可查询操作，并可一键将对话中的攻略保存到【旅游攻略】 ·
+                  <template v-if="status.agent">
+                    当前智能体：{{ status.agent }}<template v-if="status.model">（{{ status.model }}）</template>
+                    <el-tag size="small" :type="status.llmAvailable ? 'success' : 'info'" effect="plain" style="margin-left: 4px">
+                      {{ status.llmAvailable ? '模型在线' : '模型离线' }}
+                    </el-tag>
+                  </template>
                 </span>
               </div>
             </div>
@@ -86,26 +92,36 @@ const toolName = {
   search_hotels: '酒店检索',
   search_routes: '路线检索',
   search_restaurants: '美食检索',
+  search_destinations: '目的地检索',
   get_travel_guides: '攻略检索',
   get_travel_news: '资讯检索',
-  create_itinerary: '行程规划',
+  get_weather: '实时天气',
+  get_user_preference: '我的偏好',
+  get_user_favorites: '我的收藏',
+  get_my_orders: '我的订单',
+  create_itinerary: '行程规划保存',
+  save_travel_guide: '攻略保存',
 }
 
-const quickAsks = ['推荐几个北京的景点', '帮我规划一份2天的成都行程，我喜欢熊猫和美食', '成都有什么好吃的？', '北京有哪些酒店推荐？']
+const quickAsks = [
+  '帮我写一份西安2日游攻略并保存到我的旅游攻略',
+  '帮我规划一份2天的成都行程，我喜欢熊猫和美食',
+  '查查北京今天的天气，适合去哪些景点玩？',
+  '推荐几个北京的景点',
+  '我收藏的酒店有哪些？',
+]
 
 const sessions = ref([])
 const sessionsLoading = ref(false)
 const currentSessionId = ref(null)
 const messages = ref([{
   role: 'assistant',
-  content: '👋 您好！我是智慧游平台智能推荐助手 **TravelGenius**。\n\n我采用"**平台数据 + AI专业规划**"双引擎：平台收录的景点、路线、酒店、美食、攻略、资讯，我会优先调用真实数据推荐；平台未覆盖的由 AI 专业补全并标注来源（🅿️平台 / 🤖AI）。\n\n请告诉我：\n1. 🗺️ 想去哪里？\n2. 📅 几天？什么时间？\n3. 👥 和谁一起？\n4. 💰 大致预算？\n5. ❤️ 特别想体验什么？\n\n也可以直接说需求，我会逐步引导补充 😊',
+  content: '👋 您好！我是智慧游平台 AI 智能体 **TravelGenius**。\n\n我已接入平台全量数据与实时能力，可以：\n- 🔍 查询 **景点 / 路线 / 酒店 / 美食 / 攻略 / 资讯 / 目的地** 的平台真实数据\n- 🌤️ 查询目的地 **实时天气**，给出穿衣与出行建议\n- ❤️ 读取 **我的偏好 / 我的收藏 / 我的订单**，做个性化推荐\n- 💾 **保存成果**：说“把这份行程保存到我的路线”，或“把这篇攻略保存到我的旅游攻略”，我会直接帮您入库\n\n请告诉我您的旅行想法：\n1. 🗺️ 想去哪里？\n2. 📅 几天？什么时间？\n3. 👥 和谁一起？\n4. 💰 大致预算？\n5. ❤️ 特别想体验什么？\n\n也可以直接说需求，我会逐步引导补充 😊',
 }])
 const input = ref('')
 const loading = ref(false)
 const chatBox = ref(null)
-const status = ref({ llmAvailable: false })
-
-const modeLabel = ref('GLM')
+const status = ref({ llmAvailable: false, agent: '', model: '' })
 
 const scrollBottom = () => nextTick(() => {
   if (chatBox.value) chatBox.value.scrollTop = chatBox.value.scrollHeight
@@ -188,7 +204,6 @@ onMounted(async () => {
   try {
     const res = await agentStatus()
     status.value = res.data || {}
-    modeLabel.value = 'GLM-4.7'
   } catch { /* 未登录跳登录页 */ }
   scrollBottom()
 })

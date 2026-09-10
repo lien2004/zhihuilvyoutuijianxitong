@@ -1,6 +1,7 @@
 package com.travel.agent.tool;
 
 import cn.hutool.core.util.StrUtil;
+import com.travel.agent.config.DynamicChatClientFactory;
 import com.travel.entity.Attraction;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
@@ -18,19 +19,20 @@ import java.util.stream.Collectors;
  *  3. 校验：模型返回的 attractionId 必须存在于候选池（防幻觉编造景点），非法 ID 丢弃
  *  4. 落库：委托 ItineraryGenerator.savePlanned 确定性写 travel_route + route_attraction
  * 大模型失败/输出无效时自动回退规则版 generate()，保证"一键生成"永远有产出。
+ * 模型由 DynamicChatClientFactory 按后台智能体配置动态提供（多协议），保留原有 AI 生成攻略能力。
  */
 @Slf4j
 @Component
 public class LlmItineraryPlanner {
 
-    private final ChatClient plannerClient;
+    private final DynamicChatClientFactory chatClientFactory;
     private final ItineraryGenerator itineraryGenerator;
 
-    public LlmItineraryPlanner(org.springframework.ai.chat.model.ChatModel chatModel,
+    public LlmItineraryPlanner(DynamicChatClientFactory chatClientFactory,
                                ItineraryGenerator itineraryGenerator) {
-        // 独立构建纯净 ChatClient：不带对话记忆 advisor（避免规划过程污染用户会话记忆），
-        // 也不带 TravelGenius 系统提示词（规划器有自己的角色设定）
-        this.plannerClient = ChatClient.create(chatModel);
+        // 规划器使用纯净 ChatClient：不带对话记忆 advisor（避免规划过程污染用户会话记忆），
+        // 也不带 TravelGenius 系统提示词（规划器有自己的角色设定），按当前默认智能体的模型动态构建
+        this.chatClientFactory = chatClientFactory;
         this.itineraryGenerator = itineraryGenerator;
     }
 
@@ -96,12 +98,10 @@ public class LlmItineraryPlanner {
                 StrUtil.isBlank(preference) ? "" : ("用户偏好：" + preference + "。"),
                 catalog, days);
 
-        return plannerClient.prompt()
+        return ChatClient.create(chatClientFactory.chatModel())
+                .prompt()
                 .system("你是资深旅游行程规划师，只从给定候选景点中选择，严格按 JSON 结构输出。")
                 .user(userPrompt)
-                .options(org.springframework.ai.openai.OpenAiChatOptions.builder()
-                        .temperature(0.4)
-                        .build())
                 .call()
                 .entity(ItineraryPlan.class);
     }

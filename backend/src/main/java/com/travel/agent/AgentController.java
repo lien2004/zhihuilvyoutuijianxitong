@@ -3,16 +3,14 @@ package com.travel.agent;
 import com.travel.agent.core.AgentService;
 import com.travel.common.Result;
 import com.travel.dto.ChatDTO;
+import com.travel.entity.AgentConfig;
+import com.travel.service.AgentConfigService;
 import com.travel.vo.ChatMessageVO;
 import com.travel.vo.ChatSessionVO;
 import com.travel.security.UserContext;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -20,13 +18,14 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClient;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 智能体接口（需登录）。接口契约与前端约定保持不变。
+ * 模型服务地址/密钥不再取 yml，改为按后台 agent_config 默认智能体动态探测。
  */
 @Slf4j
 @RestController
@@ -35,12 +34,7 @@ import java.util.Map;
 public class AgentController {
 
     private final AgentService agentService;
-
-    @Value("${spring.ai.openai.base-url}")
-    private String baseUrl;
-
-    @Value("${spring.ai.openai.api-key}")
-    private String apiKey;
+    private final AgentConfigService agentConfigService;
 
     /** 与旅游助手对话（返回会话ID + 回复 + 本次使用的工具） */
     @PostMapping("/chat")
@@ -103,34 +97,25 @@ public class AgentController {
         }
     }
 
-    /** Agent 运行状态（前端显示"大模型已连接/离线"用） */
+    /** Agent 运行状态（前端显示"大模型已连接/离线"及当前智能体/模型名） */
     @GetMapping("/status")
     public Result<Map<String, Object>> status() {
-        boolean available = pingGateway();
-        return Result.ok(Map.of(
-                "llmAvailable", available,
-                "mode", "llm"));
-    }
-
-    /** 探测 OpenAI 兼容网关是否可达（GET /v1/models） */
-    private boolean pingGateway() {
-        try {
-            SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(5_000);
-            factory.setReadTimeout(10_000);
-            RestClient client = RestClient.builder()
-                    .requestFactory(factory)
-                    .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
-                    .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
-                    .build();
-            String resp = client.get()
-                    .uri(baseUrl + "/v1/models")
-                    .retrieve()
-                    .body(String.class);
-            return resp != null && resp.contains("\"data\"");
-        } catch (Exception e) {
-            log.debug("网关探测失败: {}", e.getMessage());
-            return false;
+        AgentConfig agent = agentConfigService.getDefaultAgent();
+        Map<String, Object> data = new HashMap<>();
+        data.put("mode", "llm");
+        if (agent != null) {
+            data.put("agent", agent.getName());
+            data.put("model", agent.getModel() == null ? "" : agent.getModel());
+            data.put("protocol", agent.getProtocol());
+            data.put("llmAvailable", Boolean.TRUE.equals(
+                    agentConfigService.testConnection(agent).get("success")));
+        } else {
+            // 未配置智能体：回退 yml 网关配置
+            data.put("agent", "默认（yml 配置）");
+            data.put("model", "");
+            data.put("protocol", "openai");
+            data.put("llmAvailable", false);
         }
+        return Result.ok(data);
     }
 }

@@ -26,7 +26,13 @@ CREATE TABLE `admin`  (
   `username` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '管理员用户名',
   `password` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '密码（BCrypt加密存储）',
   `role` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT 'admin' COMMENT '角色：super/admin',
+  `nickname` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '昵称',
+  `email` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '邮箱',
+  `phone` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '手机号',
+  `avatar` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '头像URL',
+  `last_login_time` datetime NULL DEFAULT NULL COMMENT '最后登录时间',
   `create_time` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`admin_id`) USING BTREE,
   UNIQUE INDEX `uk_admin_username`(`username` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '管理员表' ROW_FORMAT = DYNAMIC;
@@ -34,7 +40,38 @@ CREATE TABLE `admin`  (
 -- ----------------------------
 -- Records of admin
 -- ----------------------------
-INSERT INTO `admin` VALUES (1, 'admin', '$2a$10$67uwcbBhAK6VjsB1R3QIJutxjPyMXtVArpW6Gaz4iBPjUaKrR74eG', 'super', '2026-09-01 10:50:22');
+INSERT INTO `admin` VALUES (1, 'admin', '$2a$10$67uwcbBhAK6VjsB1R3QIJutxjPyMXtVArpW6Gaz4iBPjUaKrR74eG', 'super', '超级管理员', NULL, NULL, NULL, NULL, '2026-09-01 10:50:22', '2026-09-01 10:50:22');
+
+-- ----------------------------
+-- Table structure for agent_config
+-- ----------------------------
+DROP TABLE IF EXISTS `agent_config`;
+CREATE TABLE `agent_config`  (
+  `config_id` int NOT NULL AUTO_INCREMENT COMMENT '配置ID',
+  `agent_key` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '智能体标识（英文唯一）',
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '智能体名称',
+  `description` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '描述',
+  `protocol` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'openai' COMMENT '接入协议：openai/ollama/anthropic',
+  `base_url` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '模型服务地址',
+  `api_key` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT 'API Key',
+  `model` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '模型名称，如 qwen3.8-flash / glm-4.7 / llama3',
+  `temperature` decimal(3, 2) NULL DEFAULT 0.70 COMMENT '温度：0-2，越高越发散',
+  `top_p` decimal(3, 2) NULL DEFAULT 1.00 COMMENT '核采样：0-1',
+  `max_tokens` int NULL DEFAULT 2048 COMMENT '最大生成 token 数',
+  `system_prompt` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '系统提示词（空则使用平台内置 TravelGenius 提示词）',
+  `is_default` tinyint NULL DEFAULT 0 COMMENT '是否默认智能体：0否 1是（全表仅一个）',
+  `status` tinyint NULL DEFAULT 1 COMMENT '状态：0停用 1启用',
+  `create_time` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`config_id`) USING BTREE,
+  UNIQUE INDEX `uk_agent_key`(`agent_key` ASC) USING BTREE,
+  INDEX `idx_agent_default`(`is_default` ASC) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 2 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = 'AI智能体配置表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Records of agent_config
+-- ----------------------------
+INSERT INTO `agent_config` VALUES (1, 'travel-genius', 'TravelGenius 智慧游助手', '平台默认 AI 旅游助手智能体（OpenAI 兼容协议网关）', 'openai', 'https://tokendance.space/gateway', 'sk-59259ae76f81c1c21b3cc06ebc037082f2c93e9427164ebc', 'qwen3.8-flash', 0.70, 1.00, 2048, NULL, 1, 1, '2026-09-01 10:50:22', '2026-09-01 10:50:22');
 
 -- ----------------------------
 -- Table structure for agent_task
@@ -1119,6 +1156,9 @@ INSERT INTO `system_config` VALUES (6, 'cf_similarity_threshold', '0.5', '协同
 INSERT INTO `system_config` VALUES (7, 'order_expire_minutes', '30', '订单支付超时时间（分钟）', '2026-09-01 10:50:22');
 INSERT INTO `system_config` VALUES (8, 'llm_api_url', 'http://localhost:11434', 'LLM服务地址（Ollama默认端口11434）', '2026-09-01 10:50:22');
 INSERT INTO `system_config` VALUES (9, 'llm_provider', 'ollama', 'LLM服务提供方：ollama/openai-compatible', '2026-09-01 10:50:22');
+INSERT INTO `system_config` VALUES (10, 'login_expire_hours', '72', '登录 Token 有效期（小时），修改后新登录生效', '2026-09-01 10:50:22');
+INSERT INTO `system_config` VALUES (11, 'register_enabled', 'true', '是否开放用户注册：true/false', '2026-09-01 10:50:22');
+INSERT INTO `system_config` VALUES (12, 'site_name', '智慧旅游推荐系统', '系统名称', '2026-09-01 10:50:22');
 
 -- ----------------------------
 -- Table structure for system_log
@@ -1127,15 +1167,25 @@ DROP TABLE IF EXISTS `system_log`;
 CREATE TABLE `system_log`  (
   `log_id` int NOT NULL AUTO_INCREMENT COMMENT '日志ID',
   `user_id` int NULL DEFAULT NULL COMMENT '操作用户ID',
+  `username` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '操作用户名',
+  `role` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '角色：user/admin/super',
   `operation` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '操作内容',
   `method` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '请求方法',
+  `uri` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '请求URI',
+  `module` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '业务模块',
+  `action` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '操作类型',
   `params` text CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL COMMENT '请求参数',
+  `duration_ms` int NULL DEFAULT NULL COMMENT '耗时（毫秒）',
+  `status_code` tinyint NULL DEFAULT 1 COMMENT '结果：1成功 0失败',
+  `error_message` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '失败原因',
   `ip` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT 'IP地址',
   `create_time` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '操作时间',
   PRIMARY KEY (`log_id`) USING BTREE,
   INDEX `idx_log_user`(`user_id` ASC) USING BTREE,
-  INDEX `idx_log_time`(`create_time` ASC) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '系统日志表' ROW_FORMAT = DYNAMIC;
+  INDEX `idx_log_time`(`create_time` ASC) USING BTREE,
+  INDEX `idx_log_module`(`module` ASC) USING BTREE,
+  INDEX `idx_log_action`(`action` ASC) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '系统行为日志表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Records of system_log

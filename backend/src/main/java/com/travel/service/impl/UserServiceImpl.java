@@ -17,6 +17,7 @@ import com.travel.mapper.UserMapper;
 import com.travel.mapper.UserPreferenceMapper;
 import com.travel.security.JwtUtil;
 import com.travel.security.UserContext;
+import com.travel.service.SystemConfigService;
 import com.travel.service.UserService;
 import com.travel.vo.LoginVO;
 import com.travel.vo.UserVO;
@@ -34,6 +35,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     private final AdminMapper adminMapper;
     private final UserPreferenceMapper preferenceMapper;
     private final JwtUtil jwtUtil;
+    private final SystemConfigService systemConfigService;
 
     @Override
     public LoginVO login(LoginDTO dto) {
@@ -55,6 +57,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (admin == null || !BCrypt.checkpw(dto.getPassword(), admin.getPassword())) {
             throw new BusinessException("用户名或密码错误");
         }
+        // 记录最后登录时间
+        Admin update = new Admin();
+        update.setAdminId(admin.getAdminId());
+        update.setLastLoginTime(java.time.LocalDateTime.now());
+        adminMapper.updateById(update);
         return buildLoginVO(admin.getAdminId(), admin.getUsername(), admin.getRole());
     }
 
@@ -70,6 +77,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void register(RegisterDTO dto) {
+        if (!systemConfigService.getBoolValue("register_enabled", true)) {
+            throw new BusinessException("平台已关闭注册，请联系管理员");
+        }
         Long count = count(new LambdaQueryWrapper<User>().eq(User::getUsername, dto.getUsername()));
         if (count > 0) {
             throw new BusinessException("用户名已存在，请更换");

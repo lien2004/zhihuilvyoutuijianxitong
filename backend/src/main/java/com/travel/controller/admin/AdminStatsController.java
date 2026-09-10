@@ -59,6 +59,8 @@ public class AdminStatsController {
     @GetMapping("/dashboard")
     public Result<Map<String, Object>> dashboard() {
         Map<String, Object> data = new HashMap<>();
+        LocalDate today = LocalDate.now();
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("MM-dd");
 
         // ==================== 顶部汇总卡片 ====================
         List<Order> orders = orderService.list();
@@ -67,13 +69,96 @@ public class AdminStatsController {
                 .map(o -> o.getTotalAmount() == null ? BigDecimal.ZERO : o.getTotalAmount())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         Map<String, Object> summary = new HashMap<>();
-        summary.put("userCount", userService.count());
+        List<User> users = userService.list();
+        List<UserBehavior> allBehaviors = behaviorService.list();
+        List<Recommendation> recommendations = recommendationService.list();
+        long todayVisits = allBehaviors.stream()
+                .filter(b -> "view".equals(b.getActionType()) && b.getCreateTime() != null
+                        && today.equals(b.getCreateTime().toLocalDate()))
+                .count();
+        long todayNewUsers = users.stream()
+                .filter(u -> u.getCreateTime() != null && today.equals(u.getCreateTime().toLocalDate()))
+                .count();
+        summary.put("userCount", users.size());
         summary.put("attractionCount", attractionService.count());
         summary.put("orderCount", orders.size());
         summary.put("revenue", revenue);
         summary.put("bookingCount", bookingService.count());
         summary.put("agentTaskCount", pgAgentTaskCount());
+        summary.put("todayNewUsers", todayNewUsers);
+        summary.put("todayVisits", todayVisits);
+        summary.put("recommendTotal", recommendations.size());
         data.put("summary", summary);
+
+        // ==================== 用户增长统计（近30日每日新增 + 累计） ====================
+        Map<LocalDate, Long> usersByDay = users.stream()
+                .filter(u -> u.getCreateTime() != null)
+                .collect(Collectors.groupingBy(u -> u.getCreateTime().toLocalDate(), Collectors.counting()));
+        List<String> growthDays = new ArrayList<>();
+        List<Long> newUserTrend = new ArrayList<>();
+        List<Long> totalUserTrend = new ArrayList<>();
+        long cumulative = users.stream()
+                .filter(u -> u.getCreateTime() == null
+                        || u.getCreateTime().toLocalDate().isBefore(today.minusDays(29)))
+                .count();
+        for (int i = 29; i >= 0; i--) {
+            LocalDate day = today.minusDays(i);
+            cumulative += usersByDay.getOrDefault(day, 0L);
+            growthDays.add(day.format(fmt));
+            newUserTrend.add(usersByDay.getOrDefault(day, 0L));
+            totalUserTrend.add(cumulative);
+        }
+        data.put("userGrowth", Map.of("days", growthDays,
+                "newUsers", newUserTrend, "totalUsers", totalUserTrend));
+
+        // ==================== 推荐次数统计（近30日每日推荐 + 累计 + 算法分布） ====================
+        Map<LocalDate, Long> recByDay = recommendations.stream()
+                .filter(r -> r.getCreateTime() != null)
+                .collect(Collectors.groupingBy(r -> r.getCreateTime().toLocalDate(), Collectors.counting()));
+        Map<String, Long> recByAlgorithm = recommendations.stream()
+                .filter(r -> r.getAlgorithm() != null)
+                .collect(Collectors.groupingBy(Recommendation::getAlgorithm, Collectors.counting()));
+        List<String> recDays = new ArrayList<>();
+        List<Long> recDaily = new ArrayList<>();
+        List<Long> recTotalTrend = new ArrayList<>();
+        long recCumulative = recommendations.stream()
+                .filter(r -> r.getCreateTime() == null
+                        || r.getCreateTime().toLocalDate().isBefore(today.minusDays(29)))
+                .count();
+        for (int i = 29; i >= 0; i--) {
+            LocalDate day = today.minusDays(i);
+            recCumulative += recByDay.getOrDefault(day, 0L);
+            recDays.add(day.format(fmt));
+            recDaily.add(recByDay.getOrDefault(day, 0L));
+            recTotalTrend.add(recCumulative);
+        }
+        data.put("recommendTrend", Map.of("days", recDays,
+                "daily", recDaily, "total", recTotalTrend, "algorithmDist", recByAlgorithm));
+
+        // ==================== 系统访问量统计（近30日按对象类型堆叠） ====================
+        List<String> visitTypes = List.of("attraction", "hotel", "restaurant", "route");
+        Map<String, Map<LocalDate, Long>> visitsByTypeDay = new LinkedHashMap<>();
+        for (UserBehavior b : allBehaviors) {
+            if (!"view".equals(b.getActionType()) || b.getCreateTime() == null || b.getItemType() == null) {
+                continue;
+            }
+            visitsByTypeDay.computeIfAbsent(b.getItemType(), k -> new LinkedHashMap<>())
+                    .merge(b.getCreateTime().toLocalDate(), 1L, Long::sum);
+        }
+        List<String> visitDays = new ArrayList<>();
+        Map<String, List<Long>> visitSeries = new LinkedHashMap<>();
+        for (String type : visitTypes) {
+            visitSeries.put(type, new ArrayList<>());
+        }
+        for (int i = 29; i >= 0; i--) {
+            LocalDate day = today.minusDays(i);
+            visitDays.add(day.format(fmt));
+            for (String type : visitTypes) {
+                visitSeries.get(type).add(visitsByTypeDay
+                        .getOrDefault(type, Map.of()).getOrDefault(day, 0L));
+            }
+        }
+        data.put("visitTrend", Map.of("days", visitDays, "series", visitSeries));
 
         // ==================== 热门景点 TOP8 ====================
         List<Map<String, Object>> hot = attractionService.list(new LambdaQueryWrapper<Attraction>()
@@ -88,13 +173,27 @@ public class AdminStatsController {
                 }).collect(Collectors.toList());
         data.put("hotAttractions", hot);
 
-        // ==================== 目的地分布 & 分类分布 ====================
+        // ==================== 目的地分布（TOP10 + 其他，避免数百城市标签拥挤） & 分类分布 ====================
         List<Attraction> attractions = attractionService.list();
         Map<Integer, Long> byDest = attractions.stream()
+                .filter(a -> a.getDestinationId() != null)
                 .collect(Collectors.groupingBy(Attraction::getDestinationId, Collectors.counting()));
-        data.put("destinationDist", byDest.entrySet().stream()
-                .map(e -> Map.of("name", destName(e.getKey()), "value", e.getValue()))
-                .collect(Collectors.toList()));
+        Map<Integer, String> destNames = destinationService.list().stream()
+                .collect(Collectors.toMap(Destination::getDestinationId, Destination::getName, (a, b) -> a));
+        List<Map.Entry<Integer, Long>> topDests = byDest.entrySet().stream()
+                .sorted(Map.Entry.<Integer, Long>comparingByValue().reversed())
+                .limit(10)
+                .toList();
+        List<Map<String, Object>> destinationDist = new ArrayList<>();
+        for (Map.Entry<Integer, Long> e : topDests) {
+            destinationDist.add(Map.of("name", destNames.getOrDefault(e.getKey(), "未知"), "value", e.getValue()));
+        }
+        long otherDests = byDest.values().stream().mapToLong(Long::longValue).sum()
+                - topDests.stream().mapToLong(Map.Entry::getValue).sum();
+        if (otherDests > 0) {
+            destinationDist.add(Map.of("name", "其他城市", "value", otherDests));
+        }
+        data.put("destinationDist", destinationDist);
 
         Map<Integer, Long> byCat = attractions.stream()
                 .filter(a -> a.getCategoryId() != null)
@@ -123,8 +222,6 @@ public class AdminStatsController {
                         .collect(Collectors.toList())));
 
         // ==================== 近7天趋势（订单量 & 用户行为量） ====================
-        LocalDate today = LocalDate.now();
-        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("MM-dd");
         List<String> days = new ArrayList<>();
         List<Long> orderTrend = new ArrayList<>();
         List<Long> behaviorTrend = new ArrayList<>();
@@ -143,9 +240,10 @@ public class AdminStatsController {
         data.put("trend", Map.of("days", days, "orders", orderTrend, "behaviors", behaviorTrend));
 
         // ==================== 推荐效果 & Agent 运行情况 ====================
-        long recTotal = recommendationService.count();
-        long recClicked = recommendationService.count(new LambdaQueryWrapper<Recommendation>()
-                .eq(Recommendation::getIsClicked, 1));
+        long recTotal = recommendations.size();
+        long recClicked = recommendations.stream()
+                .filter(r -> r.getIsClicked() != null && r.getIsClicked() == 1)
+                .count();
         // Agent 统计来自 PostgreSQL travel_agent.agent_task
         long agentTasks = pgAgentTaskCount();
         Double avgMs = aiJdbcClient.sql(
@@ -165,12 +263,6 @@ public class AdminStatsController {
     private long pgAgentTaskCount() {
         return aiJdbcClient.sql("SELECT COUNT(*) FROM agent_task")
                 .query(Long.class).single();
-    }
-
-    private String destName(Integer id) {
-        if (id == null) return "未分配";
-        Destination d = destinationService.getById(id);
-        return d == null ? "未分配" : d.getName();
     }
 
     private String catName(Integer id) {

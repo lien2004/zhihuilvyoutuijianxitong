@@ -2,13 +2,13 @@ package com.travel.agent.core.impl;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
+import com.travel.agent.config.DynamicChatClientFactory;
 import com.travel.agent.core.AgentService;
 import com.travel.agent.tool.SpringAiTools;
 import com.travel.agent.tool.ToolCallRecorder;
 import com.travel.common.BusinessException;
-import lombok.RequiredArgsConstructor;
+import com.travel.service.AgentConfigService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,7 +18,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Spring AI 驱动的智能体服务（替代原手写 LlmAgentService）：
+ * Spring AI 驱动的智能体服务：
+ *  - ChatClient 由 DynamicChatClientFactory 按后台 agent_config 默认智能体动态构建
+ *    （多协议供应商/模型参数/系统提示词可在后台 Agent 配置中实时调整）
  *  - 会话/审计存 PostgreSQL travel_agent 库（JdbcClient）
  *  - 对话记忆由 Spring AI ChatMemory（Redis 缓存 + PG 持久化）自动管理
  *  - 工具调用由框架原生 function calling 完成（SpringAiTools @Tool）
@@ -28,25 +30,28 @@ import java.util.Map;
 @Service
 public class SpringAiAgentService implements AgentService {
 
-    private final ChatClient chatClient;
+    private final DynamicChatClientFactory chatClientFactory;
     private final SpringAiTools springAiTools;
     private final ToolCallRecorder toolCallRecorder;
     private final JdbcClient aiJdbcClient;
+    private final AgentConfigService agentConfigService;
     private final com.travel.service.DestinationService destinationService;
     private final com.travel.service.AttractionService attractionService;
     private final com.travel.service.HotelService hotelService;
 
-    public SpringAiAgentService(ChatClient chatClient,
+    public SpringAiAgentService(DynamicChatClientFactory chatClientFactory,
                                 SpringAiTools springAiTools,
                                 ToolCallRecorder toolCallRecorder,
                                 @Qualifier("aiJdbcClient") JdbcClient aiJdbcClient,
+                                AgentConfigService agentConfigService,
                                 com.travel.service.DestinationService destinationService,
                                 com.travel.service.AttractionService attractionService,
                                 com.travel.service.HotelService hotelService) {
-        this.chatClient = chatClient;
+        this.chatClientFactory = chatClientFactory;
         this.springAiTools = springAiTools;
         this.toolCallRecorder = toolCallRecorder;
         this.aiJdbcClient = aiJdbcClient;
+        this.agentConfigService = agentConfigService;
         this.destinationService = destinationService;
         this.attractionService = attractionService;
         this.hotelService = hotelService;
@@ -59,7 +64,7 @@ public class SpringAiAgentService implements AgentService {
         long sid;
         if (sessionId == null) {
             String title = StrUtil.maxLength(message.replace("\n", " "), 20);
-            Map<String, Object> cfg = Map.of("framework", "spring-ai", "model", "glm-4.7");
+            Map<String, Object> cfg = agentConfigService.snapshot();
             // 先 INSERT 再取 currval（RETURNING 经 JdbcClient query 会被驱动判为非查询语句）
             aiJdbcClient.sql("""
                             INSERT INTO chat_session(user_id, title, agent_config_snapshot, status)
@@ -87,7 +92,7 @@ public class SpringAiAgentService implements AgentService {
         String taskType = "qa";
         int inputTokens = 0, outputTokens = 0;
         try {
-            var spec = chatClient.prompt()
+            var spec = chatClientFactory.chatClient().prompt()
                     .user(message)
                     .advisors(a -> a.param(
                             org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID, conversationId))
@@ -108,6 +113,8 @@ public class SpringAiAgentService implements AgentService {
         List<String> toolsUsed = toolCallRecorder.drain();
         if (toolsUsed.contains("create_itinerary")) {
             taskType = "itinerary";
+        } else if (toolsUsed.contains("save_travel_guide")) {
+            taskType = "guide";
         } else if (!toolsUsed.isEmpty()) {
             taskType = "search";
         }
@@ -151,7 +158,7 @@ public class SpringAiAgentService implements AgentService {
         StringBuilder reply = new StringBuilder();
         String taskType = "qa";
         try {
-            var spec = chatClient.prompt()
+            var spec = chatClientFactory.chatClient().prompt()
                     .user(message)
                     .advisors(a -> a.param(
                             org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID, conversationId))
@@ -177,6 +184,8 @@ public class SpringAiAgentService implements AgentService {
         List<String> toolsUsed = toolCallRecorder.drain();
         if (toolsUsed.contains("create_itinerary")) {
             taskType = "itinerary";
+        } else if (toolsUsed.contains("save_travel_guide")) {
+            taskType = "guide";
         } else if (!toolsUsed.isEmpty()) {
             taskType = "search";
         }
@@ -204,7 +213,7 @@ public class SpringAiAgentService implements AgentService {
     private long ensureSession(Integer userId, Integer sessionId, String message) {
         if (sessionId == null) {
             String title = StrUtil.maxLength(message.replace("\n", " "), 20);
-            Map<String, Object> cfg = Map.of("framework", "spring-ai", "model", "glm-4.7");
+            Map<String, Object> cfg = agentConfigService.snapshot();
             aiJdbcClient.sql("""
                             INSERT INTO chat_session(user_id, title, agent_config_snapshot, status)
                             VALUES (?, ?, ?, 1)

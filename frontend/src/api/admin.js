@@ -29,3 +29,32 @@ export const userAdmin = {
   resetPassword: (id) => request.put(`/admin/users/${id}/password/reset`),
   remove: (id) => request.delete(`/admin/users/${id}`),
 }
+
+/** AI 智能体配置（多协议供应商 + 模型参数） */
+export const agentConfigAdmin = {
+  page: (params) => request.get('/admin/agents/page', { params }),
+  save: (data) => request.post('/admin/agents', data),
+  changeStatus: (id, status) => request.put(`/admin/agents/${id}/status/${status}`),
+  setDefault: (id) => request.put(`/admin/agents/${id}/default`),
+  remove: (id) => request.delete(`/admin/agents/${id}`),
+  test: (id) => request.post(`/admin/agents/${id}/test`),
+}
+
+/** 行为日志 */
+export const logAdmin = {
+  page: (params) => request.get('/admin/logs/page', { params }),
+  clear: (days) => request.delete('/admin/logs', { params: { days } }),
+}
+
+/** 管理员个人信息 */
+export const adminInfoApi = {
+  info: () => request.get('/admin/info'),
+  update: (data) => request.put('/admin/info', data),
+  changePassword: (data) => request.put('/admin/password', data),
+}
+
+/** 系统配置（登录过期时间、注册开关等，保存后立即生效） */
+export const systemConfigAdmin = {
+  list: () => request.get('/admin/configs'),
+  update: (data) => request.put('/admin/configs', data),
+}

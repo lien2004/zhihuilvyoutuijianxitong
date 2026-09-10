@@ -55,7 +55,7 @@ TOP_SPOT_CENTERS = 2      # 景点搜索中心数
 TOP_HOTEL_CENTERS = 2      # 酒店搜索中心数
 SPOT_RADIUS = 5000         # 景点附近搜索半径（米）
 HOTEL_RADIUS = 2000        # 酒店附近搜索半径（米）
-MUNICIPALITIES = {"北京市", "上海市", "天津市", "重庆市"}
+MUNICIPALITIES = {"北京市", "上海市", "天津市", "重庆市", "北京", "上海", "天津", "重庆"}
 
 # 全国连锁快餐/非特色品牌黑名单（收录"代表性特色美食"而非流水线快餐）
 CHAIN_BLACKLIST = re.compile(

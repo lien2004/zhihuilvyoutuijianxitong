@@ -20,19 +20,19 @@
     </header>
 
     <div class="s-body" v-loading="loading" element-loading-background="rgba(4,14,40,0.85)">
-      <!-- 左栏 -->
+      <!-- 左栏：热门景点排行榜 + 旅游趋势统计 -->
       <section class="s-col">
         <div class="s-panel">
-          <h3 class="s-panel-title">省份景点数量排行 <span class="s-sub">含 34 个省级行政区</span></h3>
+          <h3 class="s-panel-title">🔥 热门景点排行榜 <span class="s-sub">TOP10 · 按浏览热度</span></h3>
           <div ref="rankRef" class="s-chart"></div>
         </div>
         <div class="s-panel">
-          <h3 class="s-panel-title">景区等级 / 遗产类别构成</h3>
-          <div ref="levelRef" class="s-chart"></div>
+          <h3 class="s-panel-title">📈 旅游趋势统计 <span class="s-sub">近 30 日用户行为</span></h3>
+          <div ref="trendRef" class="s-chart"></div>
         </div>
       </section>
 
-      <!-- 中央地图 -->
+      <!-- 中央：地区景点分布图 -->
       <section class="s-center">
         <div class="s-panel map-panel">
           <div class="s-map-tip">🗺️ 各省份景点数量着色 · 鼠标悬浮查看详情 · 涟漪点为热门景区</div>
@@ -44,22 +44,26 @@
         </div>
       </section>
 
-      <!-- 右栏 -->
+      <!-- 右栏：用户偏好分析 -->
       <section class="s-col">
         <div class="s-panel">
-          <h3 class="s-panel-title">🔥 景区人气榜 TOP10（浏览热度）</h3>
-          <div ref="hotRef" class="s-chart"></div>
+          <h3 class="s-panel-title">🎯 用户兴趣偏好 <span class="s-sub">景点分类 × 浏览热度</span></h3>
+          <div ref="prefRef" class="s-chart"></div>
         </div>
         <div class="s-panel">
-          <h3 class="s-panel-title">最新收录景点</h3>
-          <div class="s-newest-viewport">
-            <div class="s-newest-list" :class="{ paused: newestPaused }">
-              <div v-for="(n, i) in newestLoop" :key="i" class="s-newest-item">
-                <span class="idx">{{ ((i % (data.newest?.length || 1)) + 1 + '').padStart(2, '0') }}</span>
-                <span class="name">{{ n.name }}</span>
-                <span class="prov">{{ n.province }}</span>
+          <h3 class="s-panel-title">👤 用户画像分析 <span class="s-sub">{{ stats.profile?.userCount || 0 }} 位用户偏好调研</span></h3>
+          <div class="s-profile">
+            <template v-if="profileGroups.length">
+              <div v-for="g in profileGroups" :key="g.label" class="p-group">
+                <div class="p-group-title">{{ g.label }}</div>
+                <div v-for="item in g.items" :key="item.name" class="p-row">
+                  <span class="p-name">{{ item.name }}</span>
+                  <div class="p-bar"><div class="p-bar-fill" :style="{ width: item.pct + '%', background: g.color }"></div></div>
+                  <span class="p-val">{{ item.count }}</span>
+                </div>
               </div>
-            </div>
+            </template>
+            <div v-else class="p-empty">暂无用户偏好调研数据</div>
           </div>
         </div>
       </section>
@@ -73,17 +77,16 @@ import * as echarts from 'echarts'
 
 const loading = ref(true)
 const data = ref({})
+const stats = ref({})
 const nowText = ref('')
 const rankRef = ref()
-const levelRef = ref()
-const hotRef = ref()
+const trendRef = ref()
+const prefRef = ref()
 const mapRef = ref()
 const instances = []
 let mapChart = null
 let roamTimer = null
 let dataIndex = 0
-
-const newestPaused = ref(false)
 
 // 34 个省级行政区（4 直辖市 + 5 自治区 + 2 特别行政区 + 23 省）
 const REGIONS_34 = ['北京', '天津', '上海', '重庆', '河北', '山西', '辽宁', '吉林', '黑龙江',
@@ -103,6 +106,11 @@ const NAME_MAP = {
 }
 
 const DARK_TEXT = '#9fc3f5'
+const TOOLTIP_STYLE = {
+  backgroundColor: 'rgba(6,22,54,0.92)',
+  borderColor: '#2a6bd8',
+  textStyle: { color: '#cfe6ff' },
+}
 
 // ==================== 数字滚动动画 ====================
 const animated = ref({ totalAttractions: 0, provinceCount: 0, cityCount: 0, totalViews: 0 })
@@ -118,9 +126,25 @@ const animateNumber = (key, target) => {
   requestAnimationFrame(step)
 }
 
-const newestLoop = computed(() => {
-  const list = data.value.newest || []
-  return list.length ? [...list, ...list] : []
+// ==================== 用户画像分组（出行方式 / 季节 / 消费水平） ====================
+const toProfileItems = (map) => {
+  const entries = Object.entries(map || {})
+  const max = Math.max(...entries.map(([, v]) => v), 1)
+  return entries.map(([name, count]) => ({ name, count, pct: Math.round((count / max) * 100) }))
+}
+const profileGroups = computed(() => {
+  const p = stats.value.profile || {}
+  const groups = []
+  if (Object.keys(p.travelStyle || {}).length) {
+    groups.push({ label: '🚗 出行方式', color: 'linear-gradient(90deg,#1a5cd8,#00e0ff)', items: toProfileItems(p.travelStyle) })
+  }
+  if (Object.keys(p.season || {}).length) {
+    groups.push({ label: '🌸 偏好季节', color: 'linear-gradient(90deg,#7a3ba8,#ff7ca8)', items: toProfileItems(p.season) })
+  }
+  if (Object.keys(p.budget || {}).length) {
+    groups.push({ label: '💰 消费水平', color: 'linear-gradient(90deg,#9a6e1e,#f5c542)', items: toProfileItems(p.budget) })
+  }
+  return groups
 })
 
 const render = (el, option) => {
@@ -141,50 +165,19 @@ const renderAll = () => {
   animateNumber('cityCount', d.cityCount || 0)
   animateNumber('totalViews', provinces.reduce((s, p) => s + (p.totalViews || 0), 0))
 
-  // ---- 省份排行（有数据的 TOP10） ----
-  const top10 = provinces.slice(0, 10)
-  render(rankRef.value, {
-    tooltip: { trigger: 'axis', axisPointer: { type: 'none' } },
-    grid: { left: 8, right: 42, top: 8, bottom: 4, containLabel: true },
-    xAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(90,140,220,0.15)' } } },
-    yAxis: {
-      type: 'category', data: top10.map((p) => p.province).reverse(),
-      axisLine: { lineStyle: { color: 'rgba(90,140,220,0.4)' } },
-      axisLabel: { color: DARK_TEXT },
-    },
-    series: [{
-      type: 'bar',
-      data: top10.map((p) => p.attractionCount).reverse(),
-      barWidth: 12,
-      itemStyle: {
-        borderRadius: [0, 6, 6, 0],
-        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: '#1a5cd8' }, { offset: 1, color: '#00e0ff' }]),
-      },
-      label: { show: true, position: 'right', color: '#7fdcff' },
-    }],
-  })
-
-  // ---- 等级/遗产构成（玫瑰图） ----
-  const levelData = Object.entries(d.levelDist || {}).map(([name, value]) => ({ name, value }))
-  render(levelRef.value, {
-    tooltip: { trigger: 'item', formatter: '{b}: {c} 家 ({d}%)' },
-    legend: { bottom: 0, textStyle: { color: DARK_TEXT, fontSize: 11 }, itemWidth: 12, itemHeight: 8 },
-    series: [{
-      type: 'pie', radius: ['25%', '62%'], center: ['50%', '44%'],
-      roseType: 'radius', data: levelData,
-      label: { color: DARK_TEXT, fontSize: 11 },
-      itemStyle: { borderColor: '#071633', borderWidth: 2 },
-    }],
-    color: ['#00e0ff', '#3a7bfd', '#9a6fe0', '#f5c542', '#5ad8a6', '#ff7ca8'],
-  })
-
-  // ---- 人气榜（浏览热度差异，对数感知的渐变色条） ----
+  // ---- 热门景点排行榜（浏览热度差异，对数感知的渐变色条） ----
   const hot = (d.topViews || []).slice(0, 10)
+  const hotMap = Object.fromEntries(hot.map((h) => [h.name, h]))
   const maxView = Math.max(...hot.map((h) => h.viewCount), 1)
-  render(hotRef.value, {
+  render(rankRef.value, {
     tooltip: {
-      backgroundColor: 'rgba(6,22,54,0.92)', borderColor: '#2a6bd8', textStyle: { color: '#cfe6ff' },
-      formatter: (p) => `<b>${p.name}</b><br/>浏览热度：<b style="color:#00e0ff">${Number(p.value).toLocaleString()}</b>`,
+      ...TOOLTIP_STYLE,
+      formatter: (p) => {
+        const h = hotMap[p.name] || {}
+        const rating = h.rating ? `<br/>⭐ 评分：<b style="color:#f5c542">${h.rating}</b>` : ''
+        const prov = h.province ? ` · ${h.province}` : ''
+        return `<b>${p.name}</b><span style="color:#7fa8d9">${prov}</span><br/>浏览热度：<b style="color:#00e0ff">${Number(p.value).toLocaleString()}</b>${rating}`
+      },
     },
     grid: { left: 8, right: 52, top: 8, bottom: 4, containLabel: true },
     xAxis: { type: 'value', show: false },
@@ -212,6 +205,66 @@ const renderAll = () => {
         color: '#ffd28a', fontWeight: 600,
       },
     }],
+  })
+
+  // ---- 旅游趋势统计（近 30 日浏览 / 收藏 / 点赞 / 想去） ----
+  const t = stats.value.trend || {}
+  render(trendRef.value, {
+    tooltip: { trigger: 'axis', ...TOOLTIP_STYLE },
+    legend: {
+      top: 0, right: 4, itemWidth: 14, itemHeight: 8, itemGap: 10,
+      textStyle: { color: DARK_TEXT, fontSize: 11 },
+    },
+    grid: { left: 8, right: 14, top: 28, bottom: 4, containLabel: true },
+    xAxis: {
+      type: 'category', boundaryGap: false, data: t.dates || [],
+      axisLine: { lineStyle: { color: 'rgba(90,140,220,0.4)' } },
+      axisLabel: { color: DARK_TEXT, fontSize: 10, interval: 6 },
+    },
+    yAxis: {
+      type: 'value', minInterval: 1,
+      splitLine: { lineStyle: { color: 'rgba(90,140,220,0.15)' } },
+      axisLabel: { color: DARK_TEXT, fontSize: 10 },
+    },
+    series: [
+      {
+        name: '浏览', type: 'line', smooth: true, symbol: 'none',
+        data: t.views || [], lineStyle: { width: 2, color: '#00e0ff' }, itemStyle: { color: '#00e0ff' },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(0,224,255,0.35)' },
+            { offset: 1, color: 'rgba(0,224,255,0)' },
+          ]),
+        },
+      },
+      { name: '收藏', type: 'line', smooth: true, symbol: 'circle', symbolSize: 4, data: t.favorites || [], lineStyle: { width: 1.5, color: '#f5c542' }, itemStyle: { color: '#f5c542' } },
+      { name: '点赞', type: 'line', smooth: true, symbol: 'circle', symbolSize: 4, data: t.likes || [], lineStyle: { width: 1.5, color: '#5ad8a6' }, itemStyle: { color: '#5ad8a6' } },
+      { name: '想去', type: 'line', smooth: true, symbol: 'circle', symbolSize: 4, data: t.wants || [], lineStyle: { width: 1.5, color: '#ff7ca8' }, itemStyle: { color: '#ff7ca8' } },
+    ],
+  })
+
+  // ---- 用户兴趣偏好（景点分类 × 浏览热度，玫瑰图） ----
+  const pref = (stats.value.categoryPref || []).slice(0, 8).map((c) => ({ name: c.category, value: c.views }))
+  const prefMap = Object.fromEntries((stats.value.categoryPref || []).map((c) => [c.category, c]))
+  render(prefRef.value, {
+    tooltip: {
+      trigger: 'item', ...TOOLTIP_STYLE,
+      formatter: (p) => {
+        const c = prefMap[p.name] || {}
+        return `<b>${p.name}</b><br/>浏览热度：<b style="color:#00e0ff">${Number(p.value).toLocaleString()}</b>（${p.percent}%）<br/>收录景点：${c.count || 0} 家`
+      },
+    },
+    legend: {
+      bottom: 0, itemWidth: 12, itemHeight: 8,
+      textStyle: { color: DARK_TEXT, fontSize: 11 },
+    },
+    series: [{
+      type: 'pie', radius: ['24%', '62%'], center: ['50%', '44%'],
+      roseType: 'radius', data: pref,
+      label: { color: DARK_TEXT, fontSize: 10 },
+      itemStyle: { borderColor: '#071633', borderWidth: 2 },
+    }],
+    color: ['#00e0ff', '#3a7bfd', '#9a6fe0', '#f5c542', '#5ad8a6', '#ff7ca8', '#ff8a5c', '#6fe0c8'],
   })
 
   // ---- 中国地图（34 省级行政区全覆盖 + 涟漪点） ----
@@ -310,8 +363,12 @@ const load = async () => {
   try {
     const geo = await fetch('/map/china.json').then((r) => r.json())
     echarts.registerMap('china', geo)
-    const res = await fetch('/api/screen/overview').then((r) => r.json())
+    const [res, statRes] = await Promise.all([
+      fetch('/api/screen/overview').then((r) => r.json()),
+      fetch('/api/screen/stats').then((r) => r.json()),
+    ])
     data.value = res.data || {}
+    stats.value = statRes.data || {}
     renderAll()
   } finally {
     loading.value = false
@@ -513,50 +570,70 @@ onBeforeUnmount(() => {
   color: #00e0ff;
   margin-left: 8px;
 }
-/* 最新收录无缝滚动 */
-.s-newest-viewport {
+/* 用户画像分析 */
+.s-profile {
   flex: 1;
-  overflow: hidden;
-  min-height: 180px;
-}
-.s-newest-list {
+  min-height: 200px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  animation: scrollUp 22s linear infinite;
+  gap: 12px;
+  padding-right: 4px;
 }
-.s-newest-list:hover,
-.s-newest-list.paused {
-  animation-play-state: paused;
+.s-profile::-webkit-scrollbar {
+  width: 4px;
 }
-@keyframes scrollUp {
-  from { transform: translateY(0); }
-  to { transform: translateY(-50%); }
+.s-profile::-webkit-scrollbar-thumb {
+  background: rgba(0, 224, 255, 0.25);
+  border-radius: 2px;
 }
-.s-newest-item {
+.p-group-title {
+  font-size: 12px;
+  color: #7fdcff;
+  letter-spacing: 1px;
+  margin-bottom: 6px;
+}
+.p-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
-  padding: 7px 8px;
-  border-radius: 6px;
-  background: rgba(26, 92, 216, 0.08);
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.p-name {
+  width: 72px;
   flex-shrink: 0;
-}
-.s-newest-item .idx {
-  color: #00e0ff;
-  font-weight: 700;
-}
-.s-newest-item .name {
-  flex: 1;
   color: #cfe6ff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.s-newest-item .prov {
+.p-bar {
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(26, 92, 216, 0.15);
+  overflow: hidden;
+}
+.p-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 0 8px rgba(0, 224, 255, 0.35);
+}
+.p-val {
+  width: 24px;
+  text-align: right;
   color: #7fa8d9;
-  font-size: 12px;
+  flex-shrink: 0;
+}
+.p-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #5f7fb0;
+  font-size: 13px;
 }
 @media (max-width: 992px) {
   .s-body {

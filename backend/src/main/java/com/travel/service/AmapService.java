@@ -49,6 +49,31 @@ public class AmapService {
         return weatherByAdcode(adcode);
     }
 
+    /** 实时天气：按城市名（先地理编码到 adcode，失败返回 null）。供 AI 智能体工具调用 */
+    public Map<String, Object> weatherByCity(String city) {
+        if (StrUtil.isBlank(city)) {
+            return null;
+        }
+        try {
+            String resp = restClient.get()
+                    .uri("https://restapi.amap.com/v3/geocode/geo?key={key}&address={addr}", key, city.trim())
+                    .retrieve().body(String.class);
+            JSONObject json = JSONUtil.parseObj(resp);
+            if (!"1".equals(json.getStr("status"))) {
+                return null;
+            }
+            JSONArray geocodes = json.getJSONArray("geocodes");
+            if (geocodes == null || geocodes.isEmpty()) {
+                return null;
+            }
+            String adcode = geocodes.getJSONObject(0).getStr("adcode");
+            return StrUtil.isBlank(adcode) ? null : weatherByAdcode(adcode);
+        } catch (Exception e) {
+            log.warn("高德城市天气查询失败 city={}: {}", city, e.getMessage());
+            return null;
+        }
+    }
+
     /** IP 定位（粗粒度，市级）：返回 省/市/adcode；机房 IP 等无法识别时返回 null */
     public Map<String, Object> ipLocation(String clientIp) {
         try {

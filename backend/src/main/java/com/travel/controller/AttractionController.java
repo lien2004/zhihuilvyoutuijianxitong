@@ -24,8 +24,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 景点接口（浏览类接口免登录；想去操作需登录）
@@ -61,6 +65,57 @@ public class AttractionController {
                 .orderByDesc(Attraction::getViewCount)
                 .last("limit " + Math.min(Math.max(limit, 1), 20)));
         return Result.ok(list);
+    }
+
+    /**
+     * 首页轮播大图：优先知名景点（按关键词白名单匹配，每个关键词取浏览量最高的代表），
+     * 不足时按浏览量补齐，保证 3-5 张高质量主视觉
+     */
+    @GetMapping("/banner")
+    public Result<List<Attraction>> banner(@RequestParam(defaultValue = "5") Integer limit) {
+        List<String> famous = List.of("故宫", "西湖", "兵马俑", "泰山", "黄山", "九寨沟", "鼓浪屿",
+                "布达拉宫", "八达岭", "颐和园", "武夷山", "庐山", "乌镇", "龙门石窟", "玉龙雪山", "天门山");
+        List<Attraction> matched = attractionService.list(new LambdaQueryWrapper<Attraction>()
+                .eq(Attraction::getStatus, 1)
+                .isNotNull(Attraction::getImageUrl)
+                .ne(Attraction::getImageUrl, "")
+                .and(q -> {
+                    for (int i = 0; i < famous.size(); i++) {
+                        if (i == 0) {
+                            q.like(Attraction::getName, famous.get(i));
+                        } else {
+                            q.or().like(Attraction::getName, famous.get(i));
+                        }
+                    }
+                }));
+        List<Attraction> result = new ArrayList<>();
+        Set<Integer> chosen = new HashSet<>();
+        Comparator<Attraction> byViews = Comparator.comparing(Attraction::getViewCount,
+                Comparator.nullsLast(Comparator.reverseOrder()));
+        for (String k : famous) {
+            if (result.size() >= Math.min(limit, 5)) {
+                break;
+            }
+            matched.stream()
+                    .filter(a -> a.getName() != null && a.getName().contains(k))
+                    .filter(a -> chosen.add(a.getAttractionId()))
+                    .max(byViews)
+                    .ifPresent(result::add);
+        }
+        if (result.size() < limit) {
+            attractionService.list(new LambdaQueryWrapper<Attraction>()
+                            .eq(Attraction::getStatus, 1)
+                            .isNotNull(Attraction::getImageUrl)
+                            .ne(Attraction::getImageUrl, "")
+                            .orderByDesc(Attraction::getViewCount)
+                            .last("limit " + Math.min(Math.max(limit, 1) * 3, 30)))
+                    .forEach(a -> {
+                        if (result.size() < limit && chosen.add(a.getAttractionId())) {
+                            result.add(a);
+                        }
+                    });
+        }
+        return Result.ok(result);
     }
 
     /** 景点详情（浏览量 +1，登录用户记录浏览行为） */

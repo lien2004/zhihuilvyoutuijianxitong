@@ -3,15 +3,25 @@ package com.travel.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.travel.common.Result;
 import com.travel.entity.Attraction;
+import com.travel.entity.Category;
 import com.travel.entity.Destination;
+import com.travel.entity.UserBehavior;
+import com.travel.entity.UserFavorite;
+import com.travel.entity.UserPreference;
 import com.travel.service.AttractionService;
 import com.travel.service.CategoryService;
 import com.travel.service.DestinationService;
+import com.travel.service.UserBehaviorService;
+import com.travel.service.UserFavoriteService;
+import com.travel.service.UserPreferenceService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -31,6 +41,9 @@ public class ScreenController {
     private final AttractionService attractionService;
     private final DestinationService destinationService;
     private final CategoryService categoryService;
+    private final UserBehaviorService userBehaviorService;
+    private final UserPreferenceService userPreferenceService;
+    private final UserFavoriteService userFavoriteService;
 
     /** 省份名称标准化：去掉 省/市/自治区 等后缀，与地图 GeoJSON 匹配用短名 */
     private static final Map<String, String> PROVINCE_ALIAS = buildAlias();
@@ -92,6 +105,7 @@ public class ScreenController {
                     m.put("viewCount", a.getViewCount());
                     m.put("lng", a.getLongitude());
                     m.put("lat", a.getLatitude());
+                    m.put("rating", a.getRating());
                     Destination d = a.getDestinationId() == null ? null : destMap.get(a.getDestinationId());
                     m.put("province", d == null || d.getProvince() == null ? ""
                             : PROVINCE_ALIAS.getOrDefault(d.getProvince(), d.getProvince()));
@@ -154,6 +168,135 @@ public class ScreenController {
         data.put("topCities", topCities);
         data.put("levelDist", levelDist);
         data.put("newest", newest);
+        return Result.ok(data);
+    }
+
+    /**
+     * 大屏统计扩展：旅游趋势 + 用户偏好分析
+     *  - trend：近 30 日每日浏览/收藏/点赞/想去行为量（缺失日期补 0）
+     *  - categoryPref：全站兴趣分布（景点分类 × 浏览热度、收录量）
+     *  - favPref：用户收藏偏好（收藏的景点按分类聚合）
+     *  - profile：用户画像（出行方式/偏好季节/消费水平分布）
+     */
+    @GetMapping("/stats")
+    public Result<Map<String, Object>> stats() {
+        Map<String, Object> data = new LinkedHashMap<>();
+
+        // ==================== 近 30 日行为趋势 ====================
+        LocalDate today = LocalDate.now();
+        LocalDate start = today.minusDays(29);
+        List<UserBehavior> behaviors = userBehaviorService.list(new LambdaQueryWrapper<UserBehavior>()
+                .ge(UserBehavior::getCreateTime, start.atStartOfDay()));
+        DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("MM-dd");
+        // date -> (actionType -> count)
+        Map<LocalDate, Map<String, Long>> byDay = new LinkedHashMap<>();
+        for (UserBehavior b : behaviors) {
+            if (b.getCreateTime() == null || b.getActionType() == null) {
+                continue;
+            }
+            byDay.computeIfAbsent(b.getCreateTime().toLocalDate(), k -> new LinkedHashMap<>())
+                    .merge(b.getActionType(), 1L, Long::sum);
+        }
+        List<String> dates = new ArrayList<>();
+        List<Long> views = new ArrayList<>(), favorites = new ArrayList<>(),
+                likes = new ArrayList<>(), wants = new ArrayList<>();
+        for (int i = 0; i < 30; i++) {
+            LocalDate day = start.plusDays(i);
+            Map<String, Long> acts = byDay.getOrDefault(day, Map.of());
+            dates.add(day.format(dayFmt));
+            views.add(acts.getOrDefault("view", 0L));
+            favorites.add(acts.getOrDefault("favorite", 0L));
+            likes.add(acts.getOrDefault("like", 0L));
+            wants.add(acts.getOrDefault("want", 0L));
+        }
+        Map<String, Object> trend = new LinkedHashMap<>();
+        trend.put("dates", dates);
+        trend.put("views", views);
+        trend.put("favorites", favorites);
+        trend.put("likes", likes);
+        trend.put("wants", wants);
+        data.put("trend", trend);
+
+        // ==================== 全站兴趣分布（景点分类 × 浏览热度） ====================
+        Map<Integer, String> catNames = categoryService.list().stream()
+                .filter(c -> "attraction".equals(c.getType()))
+                .collect(Collectors.toMap(Category::getCategoryId, Category::getName, (a, b) -> a));
+        Map<Integer, long[]> catAgg = new LinkedHashMap<>(); // categoryId -> [views, count]
+        for (Attraction a : attractionService.list(new LambdaQueryWrapper<Attraction>()
+                .eq(Attraction::getStatus, 1))) {
+            if (a.getCategoryId() == null) {
+                continue;
+            }
+            long[] agg = catAgg.computeIfAbsent(a.getCategoryId(), k -> new long[2]);
+            agg[0] += a.getViewCount() == null ? 0 : a.getViewCount();
+            agg[1] += 1;
+        }
+        List<Map<String, Object>> categoryPref = catAgg.entrySet().stream()
+                .map(e -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("category", catNames.getOrDefault(e.getKey(), "其他"));
+                    m.put("views", e.getValue()[0]);
+                    m.put("count", e.getValue()[1]);
+                    return m;
+                })
+                .sorted(Comparator.comparing((Map<String, Object> m) -> ((Number) m.get("views")).longValue()).reversed())
+                .collect(Collectors.toList());
+        data.put("categoryPref", categoryPref);
+
+        // ==================== 收藏偏好（收藏的景点按分类） ====================
+        Map<Integer, Integer> favCount = new LinkedHashMap<>();
+        List<UserFavorite> favAttractions = userFavoriteService.list(new LambdaQueryWrapper<UserFavorite>()
+                .eq(UserFavorite::getItemType, "attraction"));
+        if (!favAttractions.isEmpty()) {
+            Map<Integer, Attraction> attrMap = attractionService.listByIds(
+                            favAttractions.stream().map(UserFavorite::getItemId).toList()).stream()
+                    .collect(Collectors.toMap(Attraction::getAttractionId, a -> a, (a, b) -> a));
+            for (UserFavorite f : favAttractions) {
+                Attraction a = attrMap.get(f.getItemId());
+                if (a != null && a.getCategoryId() != null) {
+                    favCount.merge(a.getCategoryId(), 1, Integer::sum);
+                }
+            }
+        }
+        List<Map<String, Object>> favPref = favCount.entrySet().stream()
+                .map(e -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("category", catNames.getOrDefault(e.getKey(), "其他"));
+                    m.put("count", e.getValue());
+                    return m;
+                })
+                .sorted(Comparator.comparing((Map<String, Object> m) -> ((Number) m.get("count")).intValue()).reversed())
+                .collect(Collectors.toList());
+        data.put("favPref", favPref);
+
+        // ==================== 用户画像（偏好表） ====================
+        List<UserPreference> prefs = userPreferenceService.list();
+        Map<String, Long> travelStyle = new LinkedHashMap<>();
+        Map<String, Long> season = new LinkedHashMap<>();
+        Map<String, Long> budget = new LinkedHashMap<>();
+        for (UserPreference p : prefs) {
+            if (p.getTravelStyle() != null) {
+                travelStyle.merge(p.getTravelStyle(), 1L, Long::sum);
+            }
+            if (p.getPreferredSeason() != null) {
+                season.merge(p.getPreferredSeason(), 1L, Long::sum);
+            }
+            if (p.getBudgetLevel() != null) {
+                String label = switch (p.getBudgetLevel()) {
+                    case 1 -> "经济型";
+                    case 2 -> "舒适型";
+                    case 3 -> "品质型";
+                    default -> "未知";
+                };
+                budget.merge(label, 1L, Long::sum);
+            }
+        }
+        Map<String, Object> profile = new LinkedHashMap<>();
+        profile.put("travelStyle", travelStyle);
+        profile.put("season", season);
+        profile.put("budget", budget);
+        profile.put("userCount", prefs.size());
+        data.put("profile", profile);
         return Result.ok(data);
     }
 
