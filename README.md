@@ -19,7 +19,7 @@
 | UI 组件 | Element Plus 2.9 | 全量引入 + 中文语言包 |
 | 状态/路由 | Pinia / Vue Router 4 | token 持久化 + 路由守卫 |
 | 可视化 | ECharts 5 | 后台数据看板（柱状/饼图/雷达/趋势折线） |
-| AI 模块 | GLM-4.7（OpenAI 兼容网关） | `spring.ai.openai.*` 配置；LLM 不可用时自动降级为规则模式 |
+| AI 模块 | qwen3.8flash（OpenAI 兼容网关） | `spring.ai.openai.*` 配置；LLM 不可用时自动降级为规则模式 |
 
 ## 二、目录结构
 
