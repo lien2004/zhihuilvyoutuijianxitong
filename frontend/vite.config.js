@@ -10,7 +10,10 @@ export default defineConfig({
     },
   },
   server: {
+    // 监听所有网卡，允许他人通过本机局域网 IP 访问
+    host: '0.0.0.0',
     port: 5173,
+    allowedHosts: true,
     proxy: {
       // 前端开发服务器代理：/api 开头的请求转发到 Spring Boot 后端
       '/api': {
