@@ -1,5 +1,6 @@
 package com.travel.service.impl;
 
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.BCrypt;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -91,10 +92,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         user.setPhone(dto.getPhone());
         save(user);
 
-        // 初始化默认偏好
+        // 注册即采集偏好：作为推荐画像初值（选填字段为空则用默认值）
         UserPreference preference = new UserPreference();
         preference.setUserId(user.getUserId());
-        preference.setBudgetLevel(2);
+        preference.setPreferredType(StrUtil.blankToDefault(dto.getPreferredType(), null));
+        preference.setBudgetLevel(dto.getBudgetLevel() == null ? 2
+                : Math.max(1, Math.min(3, dto.getBudgetLevel())));
+        preference.setTravelStyle(StrUtil.blankToDefault(dto.getTravelStyle(), null));
         preferenceMapper.insert(preference);
     }
 

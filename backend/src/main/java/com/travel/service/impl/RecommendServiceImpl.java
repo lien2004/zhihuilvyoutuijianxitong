@@ -42,16 +42,23 @@ import java.util.stream.Collectors;
  *   1. CB  基于内容：用户画像(分类/目的地/价格/质量偏好) 与景点特征匹配
  *   2. CF  基于物品的协同过滤：行为共现矩阵 + 余弦相似度（"喜欢A的人也喜欢B"）
  *   3. HOT 热度兜底：解决冷启动与数据稀疏
- * 融合公式：score = 0.45*CB + 0.35*CF + 0.20*HOT（各路分数先归一化到 0-1）
+ * 融合公式（各路分数先归一化到 0-1）：
+ *   HOT 固定 0.20 兜底；CB 与 CF 动态分配剩余 0.80：
+ *   wCF = 0.35 * min(1, 行为量/10)，wCB = 0.80 - wCF
+ *   —— 行为少时以内容匹配为主，行为积累后协同过滤权重逐步提高
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RecommendServiceImpl implements RecommendService {
 
-    /** 行为权重：收藏(3) > 评分(0-5) > 浏览(1) */
+    /** 行为权重：收藏(3) > 想去(2) > 浏览(1)；评分为 0-5 单独计权 */
     private static final double W_VIEW = 1.0;
+    private static final double W_WANT = 2.0;
     private static final double W_FAVORITE = 3.0;
+
+    /** 时间衰减半衰期（天）：14 天前的行为权重衰减一半 */
+    private static final double HALF_LIFE_DAYS = 14.0;
 
     private final AttractionService attractionService;
     private final CategoryService categoryService;
@@ -91,10 +98,14 @@ public class RecommendServiceImpl implements RecommendService {
             popScores.put(a.getAttractionId(), popularity(a, maxViews));
         }
 
-        // ---- 各路归一化后加权融合 ----
+        // ---- 各路归一化后加权融合（权重随行为量动态调整） ----
         Map<Integer, Double> cbNorm = normalize(cbScores);
         Map<Integer, Double> cfNorm = normalize(cfScores);
         Map<Integer, Double> popNorm = normalize(popScores);
+        // 行为量 0 -> 纯内容推荐（新用户偏好初值）；行为量 >=10 -> CB/CF 达到稳态配比
+        double wCf = 0.35 * Math.min(1.0, profile.getInteractionCount() / 10.0);
+        double wCb = 0.80 - wCf;
+        double wHot = 0.20;
 
         // 已收藏的不再推荐
         Set<Integer> favorited = favoriteService.list(new LambdaQueryWrapper<com.travel.entity.UserFavorite>()
@@ -105,7 +116,7 @@ public class RecommendServiceImpl implements RecommendService {
         // 先按融合分排序取 Top-K，再组装 VO（避免对全体候选逐一构建 VO/推荐理由）
         List<Attraction> ranked = candidates.stream()
                 .filter(a -> !favorited.contains(a.getAttractionId()))
-                .sorted(Comparator.comparingDouble((Attraction a) -> fusedScore(a.getAttractionId(), cbNorm, cfNorm, popNorm)).reversed())
+                .sorted(Comparator.comparingDouble((Attraction a) -> fusedScore(a.getAttractionId(), cbNorm, cfNorm, popNorm, wCb, wCf, wHot)).reversed())
                 .limit(topK)
                 .toList();
 
@@ -113,7 +124,7 @@ public class RecommendServiceImpl implements RecommendService {
         for (Attraction a : ranked) {
             Integer id = a.getAttractionId();
             RecommendItemVO vo = toVO(a, null, catNames, destNames);
-            vo.setScore(Math.round(fusedScore(id, cbNorm, cfNorm, popNorm) * 100 * 10) / 10.0);
+            vo.setScore(Math.round(fusedScore(id, cbNorm, cfNorm, popNorm, wCb, wCf, wHot) * 100 * 10) / 10.0);
             vo.setAlgorithm("Hybrid");
             vo.setReason(buildReason(profile, a, cbNorm.getOrDefault(id, 0.0), cfNorm.getOrDefault(id, 0.0), catNames));
             top.add(vo);
@@ -193,15 +204,14 @@ public class RecommendServiceImpl implements RecommendService {
             profile.setPreferredTypeNames(pref.getPreferredType());
         }
 
-        // 隐式行为：浏览/收藏
+        // 隐式行为：浏览(1)/想去(2)/收藏(3)，并按时间指数衰减（半衰期14天）——近期行为更能代表当前兴趣
         Map<Integer, Double> itemScores = profile.getItemScores();
         List<UserBehavior> behaviors = behaviorMapper.selectList(
                 new LambdaQueryWrapper<UserBehavior>()
                         .eq(UserBehavior::getUserId, userId)
                         .eq(UserBehavior::getItemType, "attraction"));
         for (UserBehavior b : behaviors) {
-            double w = "favorite".equals(b.getActionType()) ? W_FAVORITE : W_VIEW;
-            itemScores.merge(b.getItemId(), w, Math::max);
+            itemScores.merge(b.getItemId(), behaviorWeight(b), Math::max);
         }
         // 评分行为：分数即权重（0-5）
         for (Review r : reviewService.list(new LambdaQueryWrapper<Review>()
@@ -253,11 +263,13 @@ public class RecommendServiceImpl implements RecommendService {
                 .mapToDouble(Double::doubleValue).max().orElse(1);
         double destScore = profile.getDestinationAffinity().getOrDefault(a.getDestinationId(), 0.0) / maxDest;
 
-        // 价格匹配：与用户交互过的平均票价越接近得分越高
+        // 价格匹配：优先用交互过的平均票价；无行为时退化为消费水平对应的档位票价
         double priceScore = 0.5;
-        if (profile.getAvgPrice() != null && a.getTicketPrice() != null) {
-            double diff = Math.abs(a.getTicketPrice().doubleValue() - profile.getAvgPrice());
-            priceScore = 1 - Math.min(diff / Math.max(profile.getAvgPrice(), 100), 1);
+        double targetPrice = profile.getAvgPrice() != null ? profile.getAvgPrice()
+                : budgetTargetPrice(profile.getBudgetLevel());
+        if (targetPrice > 0 && a.getTicketPrice() != null) {
+            double diff = Math.abs(a.getTicketPrice().doubleValue() - targetPrice);
+            priceScore = 1 - Math.min(diff / Math.max(targetPrice, 100), 1);
         }
 
         double quality = a.getRating() == null ? 0 : a.getRating().doubleValue() / 5;
@@ -278,9 +290,8 @@ public class RecommendServiceImpl implements RecommendService {
                 new LambdaQueryWrapper<UserBehavior>().eq(UserBehavior::getItemType, "attraction"));
         Map<Integer, Map<Integer, Double>> itemVectors = new HashMap<>();
         for (UserBehavior b : all) {
-            double w = "favorite".equals(b.getActionType()) ? W_FAVORITE : W_VIEW;
             itemVectors.computeIfAbsent(b.getItemId(), k -> new HashMap<>())
-                    .merge(b.getUserId(), w, Math::max);
+                    .merge(b.getUserId(), behaviorWeight(b), Math::max);
         }
         for (Review r : reviewService.list(new LambdaQueryWrapper<Review>()
                 .eq(Review::getItemType, "attraction"))) {
@@ -331,6 +342,39 @@ public class RecommendServiceImpl implements RecommendService {
 
     // ==================== 工具方法 ====================
 
+    /**
+     * 单条行为权重 = 行为类型权重 × 时间衰减因子。
+     * 时间衰减：w * 0.5^(间隔天数/14)，14 天前的行为权重减半，抑制过时兴趣、跟踪偏好漂移。
+     */
+    private double behaviorWeight(UserBehavior b) {
+        double w = switch (StrUtil.nullToEmpty(b.getActionType())) {
+            case "favorite" -> W_FAVORITE;
+            case "want" -> W_WANT;
+            default -> W_VIEW; // view 及其他轻行为
+        };
+        if (b.getCreateTime() == null) {
+            return w;
+        }
+        long daysAgo = java.time.Duration.between(b.getCreateTime(),
+                java.time.LocalDateTime.now()).toDays();
+        if (daysAgo <= 0) {
+            return w;
+        }
+        return w * Math.pow(0.5, daysAgo / HALF_LIFE_DAYS);
+    }
+
+    /** 消费水平映射的目标票价档位：1经济约50元 / 2适中约120元 / 3品质约250元 */
+    private double budgetTargetPrice(Integer budgetLevel) {
+        if (budgetLevel == null) {
+            return 0;
+        }
+        return switch (budgetLevel) {
+            case 1 -> 50;
+            case 3 -> 250;
+            default -> 120;
+        };
+    }
+
     /** 热度兑底：浏览量归一化 + 评分加权（先排序取 Top-K 再组装 VO，避免全量 N+1） */
     private List<RecommendItemVO> hotFallback(List<Attraction> candidates, int topK,
                                               Map<Integer, String> catNames, Map<Integer, String> destNames) {
@@ -360,12 +404,12 @@ public class RecommendServiceImpl implements RecommendService {
         return maxViews == 0 ? 0 : (double) v / maxViews;
     }
     
-    /** 三路归一化分数加权融合（0-1） */
+    /** 三路归一化分数动态加权融合（0-1）：wCF 随行为量增长，wCB 相应回落 */
     private double fusedScore(Integer id, Map<Integer, Double> cbNorm, Map<Integer, Double> cfNorm,
-                              Map<Integer, Double> popNorm) {
-        return 0.45 * cbNorm.getOrDefault(id, 0.0)
-                + 0.35 * cfNorm.getOrDefault(id, 0.0)
-                + 0.20 * popNorm.getOrDefault(id, 0.0);
+                              Map<Integer, Double> popNorm, double wCb, double wCf, double wHot) {
+        return wCb * cbNorm.getOrDefault(id, 0.0)
+                + wCf * cfNorm.getOrDefault(id, 0.0)
+                + wHot * popNorm.getOrDefault(id, 0.0);
     }
 
     /** 把一组分数线性归一化到 0-1（各路分数尺度不同，必须归一化后再融合） */
@@ -388,9 +432,12 @@ public class RecommendServiceImpl implements RecommendService {
         String catName = catNames.getOrDefault(a.getCategoryId(), "综合");
         List<String> parts = new ArrayList<>();
         if (StrUtil.isNotBlank(profile.getPreferredTypeNames()) && profile.getPreferredTypeNames().contains(StrUtil.nullToEmpty(catName))) {
-            parts.add("符合你偏好的「" + catName + "」");
+            parts.add("符合你选择的「" + catName + "」偏好");
         } else if (cbNorm > 0.5) {
-            parts.add("与你浏览/收藏过的景点口味相似");
+            // 无行为新用户走偏好初值打分，不能说"浏览/收藏过"
+            parts.add(profile.getInteractionCount() == 0
+                    ? "与你的旅游偏好设置匹配"
+                    : "与你浏览/收藏过的景点口味相似");
         }
         if (cfNorm > 0.3) {
             parts.add("与你兴趣相近的旅行者也喜欢");

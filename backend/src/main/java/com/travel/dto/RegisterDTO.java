@@ -22,4 +22,13 @@ public class RegisterDTO {
     private String email;
 
     private String phone;
+
+    /** 偏好旅游类型（逗号分隔的分类名，如：自然风光,历史古迹；选填） */
+    private String preferredType;
+
+    /** 消费水平：1低 2中 3高（选填，默认2） */
+    private Integer budgetLevel;
+
+    /** 出行方式：自由行/跟团游/自驾游（选填） */
+    private String travelStyle;
 }

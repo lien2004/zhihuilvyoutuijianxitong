@@ -20,6 +20,28 @@
         <el-form-item prop="phone">
           <el-input v-model="form.phone" placeholder="手机号（选填）" :prefix-icon="Iphone" clearable />
         </el-form-item>
+
+        <el-divider style="margin: 14px 0">旅游偏好（选填，让推荐更懂你）</el-divider>
+        <el-form-item prop="preferredType">
+          <el-select v-model="pref.preferredType" multiple placeholder="感兴趣的景点类型（可多选）" style="width: 100%" size="default">
+            <el-option v-for="c in categories" :key="c.categoryId" :label="c.name" :value="c.name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item>
+          <el-radio-group v-model="pref.budgetLevel" size="default">
+            <el-radio-button :value="1">💰 经济</el-radio-button>
+            <el-radio-button :value="2">⚖️ 适中</el-radio-button>
+            <el-radio-button :value="3">✨ 品质</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item>
+          <el-radio-group v-model="pref.travelStyle" size="default">
+            <el-radio-button value="自由行">🚄 自由行</el-radio-button>
+            <el-radio-button value="跟团游">🚌 跟团游</el-radio-button>
+            <el-radio-button value="自驾游">🚗 自驾游</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+
         <el-button type="primary" size="large" class="auth-btn" :loading="loading" @click="submit">
  注 册
         </el-button>
@@ -32,21 +54,32 @@
 </template>
 
 <script setup>
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Lock, Message, Iphone } from '@element-plus/icons-vue'
 import { register } from '@/api/auth'
+import { listCategories } from '@/api/travel'
 
 const router = useRouter()
 const formRef = ref(null)
 const loading = ref(false)
+const categories = ref([])
 const form = reactive({
   username: '',
   password: '',
   confirmPassword: '',
   email: '',
   phone: '',
+})
+// 旅游偏好：注册即采集，作为个性化推荐的画像初值
+const pref = reactive({ preferredType: [], budgetLevel: 2, travelStyle: '自由行' })
+
+onMounted(async () => {
+  try {
+    const c = await listCategories('attraction')
+    categories.value = c.data || []
+  } catch { /* 分类加载失败不阻塞注册 */ }
 })
 
 const rules = {
@@ -75,7 +108,15 @@ const submit = () => {
     if (!valid) return
     loading.value = true
     try {
-      await register({ username: form.username, password: form.password, email: form.email, phone: form.phone })
+      await register({
+        username: form.username,
+        password: form.password,
+        email: form.email,
+        phone: form.phone,
+        preferredType: pref.preferredType.join(','),
+        budgetLevel: pref.budgetLevel,
+        travelStyle: pref.travelStyle,
+      })
       ElMessage.success('注册成功，请登录')
       router.push('/login')
     } finally {
@@ -124,7 +165,7 @@ const submit = () => {
   to { transform: translate(-50px, 40px) scale(1.15); }
 }
 .auth-card {
-  width: 420px;
+  width: 460px;
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.82) !important;
   backdrop-filter: blur(18px) saturate(160%);

@@ -32,11 +32,19 @@ public class UserProfile {
     /** 交互过的景点数（用于冷启动判断） */
     private int interactionCount;
 
-    /** 行为权重：浏览的景点ID -> 行为分 */
+    /** 行为权重：浏览的景点ID -> 行为分（已按权重+时间衰减计算） */
     private Map<Integer, Double> itemScores = new HashMap<>();
 
-    /** 是否冷启动用户（无任何行为数据） */
+    /**
+     * 是否冷启动用户：既没有任何行为数据，也没有设置任何偏好。
+     * 只有偏好没有行为时不算冷启动——偏好作为画像初值，走基于内容推荐。
+     */
     public boolean isCold() {
-        return interactionCount == 0;
+        return interactionCount == 0 && !hasExplicitPreference();
+    }
+
+    /** 是否设置了显式偏好（注册或个人中心填写的偏好类型） */
+    public boolean hasExplicitPreference() {
+        return preferredTypeNames != null && !preferredTypeNames.isBlank();
     }
 }
